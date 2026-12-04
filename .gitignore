@@ -30,3 +30,9 @@ desktop.ini
 .claude/
 .codex/
 .agents/
+
+# Rust / Tauri
+rust/target/
+rust/src-tauri/gen/
+rust/ui/node_modules/
+rust/ui/dist/

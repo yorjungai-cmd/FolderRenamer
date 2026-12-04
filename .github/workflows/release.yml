@@ -16,27 +16,36 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
         with:
-          python-version: "3.11"
+          node-version: "22"
 
-      - name: Install dependencies
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo registry & target
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "rust -> rust/target"
+
+      - name: Install, test, and build frontend
         run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          npm --prefix rust/ui ci
+          npm --prefix rust/ui test
+          npm --prefix rust/ui run build
 
-      - name: Run tests
-        run: pytest -v
+      - name: Run Rust workspace tests
+        run: cargo test --manifest-path rust/Cargo.toml --workspace
 
-      - name: Build single-file EXE
-        run: pyinstaller folder_file_renamer.spec --clean
+      - name: Build single-file EXE (Tauri v2 + Rust)
+        run: cargo build --release --manifest-path rust/Cargo.toml -p ffr-tauri
 
       - name: Prepare release assets
         shell: pwsh
         run: |
           $exe = "FolderFileRenamer-${{ github.ref_name }}.exe"
-          Copy-Item "dist/FolderFileRenamer.exe" $exe
+          Copy-Item "rust/target/release/FolderFileRenamer.exe" $exe
           $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
           "$hash  $exe" | Out-File "$exe.sha256" -Encoding ascii -NoNewline
 

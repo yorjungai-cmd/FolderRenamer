@@ -1,0 +1,17 @@
+[package]
+name = "ffr-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "ffr-cli"
+path = "src/main.rs"
+
+[dependencies]
+ffr-core = { path = "../ffr-core" }
+ffr-engine = { path = "../ffr-engine" }
+tokio.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true

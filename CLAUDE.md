@@ -54,6 +54,12 @@ Visual feedback in `PreviewPanel.set_translated`: yellow > 200 chars, red > 255 
 ## Building
 
 ```bash
+# Rust + Tauri v2 (primary portable single-file EXE)
+npm --prefix rust/ui run build
+cargo build --release --manifest-path rust/Cargo.toml -p ffr-tauri
+# → rust\target\release\FolderFileRenamer.exe
+
+# Legacy Python EXE
 pyinstaller folder_file_renamer.spec --clean
 # → dist\FolderFileRenamer.exe  (single file, no subfolder needed)
 ```
@@ -62,12 +68,16 @@ pyinstaller folder_file_renamer.spec --clean
 
 ```bash
 python main.py
+# or Tauri dev:
+# npm --prefix rust/ui run dev & cargo run --manifest-path rust/Cargo.toml -p ffr-tauri --no-default-features
 ```
 
 ## Testing
 
 ```bash
 pytest -v
+npm --prefix rust/ui test
+cargo test --manifest-path rust/Cargo.toml --workspace
 ```
 
 All tests live in `tests/`. Qt-free — no display required.

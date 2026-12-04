@@ -28,14 +28,23 @@ Windows desktop app that batch-translates Japanese filenames to English using De
 
 ## Quick Start
 
-### Run from source
+### Build single-file EXE (Rust + Tauri v2)
+
+```bash
+npm --prefix rust/ui install
+npm --prefix rust/ui run build
+cargo build --release --manifest-path rust/Cargo.toml -p ffr-tauri
+# output: rust\target\release\FolderFileRenamer.exe
+```
+
+### Run from source (Legacy Python / PyQt6)
 
 ```bash
 pip install -r requirements.txt
 python main.py
 ```
 
-### Build single-file EXE
+### Build legacy Python EXE
 
 ```bash
 pyinstaller folder_file_renamer.spec --clean
@@ -106,6 +115,16 @@ Folder File Renamer/
 │   ├── styles.qss             # Indigo-accent light theme (Inter font)
 │   ├── fonts/                 # Inter TTF variants (4 active weights bundled in EXE)
 │   └── icon.ico
+│
+├── rust/                      # Rust + Tauri v2 desktop & CLI implementation
+│   ├── Cargo.toml             # Cargo workspace (ffr-core, ffr-api, ffr-engine, ffr-cli, src-tauri)
+│   ├── crates/
+│   │   ├── ffr-core/          # Pure Rust config/DPAPI, parser, sanitizer, audit, rename engine, sessions
+│   │   ├── ffr-api/           # DeepL, OpenRouter, and GitHub updater HTTP clients (reqwest + rustls)
+│   │   ├── ffr-engine/        # Folder scanner, batch translator, and headless shell rename
+│   │   └── ffr-cli/           # Standalone CLI binary (--shell-rename / --version)
+│   ├── src-tauri/             # Tauri v2 backend + unified FolderFileRenamer.exe (--shell-rename + GUI)
+│   └── ui/                    # React + TypeScript + Tailwind CSS + @tanstack/react-virtual frontend
 │
 └── tests/                     # Unit & offscreen Qt tests
 ```
