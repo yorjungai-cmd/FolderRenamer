@@ -1,17 +1,16 @@
 import os
-from pathlib import Path
 from datetime import datetime
+from pathlib import Path
 from PyQt6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
-    QSplitter, QPushButton, QFileDialog, QMessageBox, QProgressDialog
+    QSplitter, QPushButton, QFileDialog, QMessageBox, QStyle
 )
-from PyQt6.QtCore import Qt, QTimer, QUrl
-from PyQt6.QtGui import QDesktopServices
+from PyQt6.QtCore import Qt, QTimer
 from app_metadata import APP_VERSION
 from config import AppConfig
-from core.update_checker import UpdateInfo
 from core.filename_parser import parse_filename, collect_japanese, reconstruct
 from core.sanitizer import sanitize
+from core.filename_audit import audit_paths
 from core.rename_engine import (
     check_conflicts, check_filesystem_conflicts, check_missing_sources,
     apply_renames, safe_filename_length
@@ -21,12 +20,12 @@ from api.deepl_provider import DeepLProvider
 from api.openrouter_provider import OpenRouterProvider
 from workers.scan_worker import ScanWorker
 from workers.translation_worker import TranslationWorker, TranslationJob
-from workers.update_worker import UpdateCheckWorker, UpdateDownloadWorker
 from ui.file_queue_panel import FileQueuePanel
-from ui.preview_panel import PreviewPanel
+from ui.preview_panel import PreviewPanel, validate_manual_filename
 from ui.progress_bar_widget import ProgressBarWidget
 from ui.settings_dialog import SettingsDialog
 from ui.history_dialog import HistoryDialog
+from ui.update_controller import UpdateController
 
 
 class MainWindow(QMainWindow):
@@ -36,14 +35,19 @@ class MainWindow(QMainWindow):
         self._scan_workers: list = []
         self._translation_worker: TranslationWorker | None = None
         self._retry_workers: list = []
+        self._retrying_paths: set[str] = set()
         self._result_count: int = 0
-        self._update_worker: UpdateCheckWorker | UpdateDownloadWorker | None = None
-        self._update_progress: QProgressDialog | None = None
+        self._preview_mode: str = ""  # "" | "translate" | "issues"
         self.setWindowTitle(f"Folder File Renamer v{APP_VERSION}")
-        self.setMinimumSize(1000, 600)
-        self.resize(1280, 720)
+        available = self.screen().availableGeometry()
+        frame_margin = self.style().pixelMetric(QStyle.PixelMetric.PM_TitleBarHeight) + 16
+        width = max(1, available.width() - 16)
+        height = max(1, available.height() - frame_margin)
+        self.setMinimumSize(min(1000, width), min(600, height))
+        self.resize(min(1280, width), min(720, height))
         self.setAcceptDrops(True)
         self._build_ui()
+        self._update_controller = UpdateController(self, self.btn_updates)
         self._connect_signals()
         if self.config.check_updates_on_startup:
             QTimer.singleShot(1500, self._check_updates_on_startup)
@@ -73,15 +77,27 @@ class MainWindow(QMainWindow):
         h.setSpacing(8)
         self.btn_add_folder = QPushButton("+ Add Folder")
         self.btn_add_folder.setObjectName("btn-primary")
+        self.btn_add_folder.setToolTip("Add all supported files from a folder (or drag & drop anywhere)")
         self.btn_add_files = QPushButton("+ Add Files")
+        self.btn_add_files.setToolTip("Select one or more files to add to the queue")
         self.btn_clear = QPushButton("✕ Clear")
         self.btn_clear.setObjectName("btn-danger")
+        self.btn_clear.setToolTip("Stop active tasks and clear the queue and preview")
+        self.btn_scan_issues = QPushButton("⚠ Scan Issues")
+        self.btn_scan_issues.setObjectName("btn-warning")
+        self.btn_scan_issues.setToolTip("Audit queued filenames for Windows safety problems and preview fixes")
+        self.btn_quick_fix = QPushButton("✓ Quick Fix")
+        self.btn_quick_fix.setObjectName("btn-success")
+        self.btn_quick_fix.setToolTip("Scan for filename issues and apply safe fixes after confirmation")
         h.addWidget(self.btn_add_folder)
         h.addWidget(self.btn_add_files)
+        h.addWidget(self.btn_scan_issues)
+        h.addWidget(self.btn_quick_fix)
         h.addWidget(self.btn_clear)
         h.addStretch()
         self.btn_translate = QPushButton("▶ Translate All")
         self.btn_translate.setObjectName("btn-success")
+        self.btn_translate.setToolTip("Translate all pending Japanese filenames using the configured provider")
         self.btn_settings = QPushButton("⚙  Settings")
         self.btn_history = QPushButton("🕒  History")
         self.btn_updates = QPushButton("↻  Updates")
@@ -95,6 +111,8 @@ class MainWindow(QMainWindow):
         self.btn_add_folder.clicked.connect(self._on_add_folder)
         self.btn_add_files.clicked.connect(self._on_add_files)
         self.btn_clear.clicked.connect(self._on_clear)
+        self.btn_scan_issues.clicked.connect(self._on_scan_filename_issues)
+        self.btn_quick_fix.clicked.connect(self._on_quick_fix)
         self.btn_translate.clicked.connect(self._on_translate_all)
         self.btn_updates.clicked.connect(self._on_check_updates)
         self.btn_settings.clicked.connect(self._on_settings)
@@ -103,131 +121,86 @@ class MainWindow(QMainWindow):
         self.progress_bar.apply_requested.connect(self._on_apply)
         self.progress_bar.revert_requested.connect(self._on_history)
         self.preview.retry_requested.connect(self._on_retry_file)
+        self.preview.approved_count_changed.connect(self.progress_bar.set_approved_count)
 
     def _check_updates_on_startup(self):
-        self._start_update_check(manual=False)
+        self._update_controller.check_for_updates(manual=False)
 
     def _on_check_updates(self):
-        self._start_update_check(manual=True)
-
-    def _start_update_check(self, manual: bool):
-        if self._update_worker and self._update_worker.isRunning():
-            if manual:
-                QMessageBox.information(self, "Updates", "An update check is already running.")
-            return
-        if manual:
-            self.statusBar().showMessage("Checking for updates...")
-        self.btn_updates.setEnabled(False)
-        worker = UpdateCheckWorker()
-        worker.update_checked.connect(lambda info, m=manual: self._on_update_checked(info, m))
-        worker.update_error.connect(lambda message, m=manual: self._on_update_error(message, m))
-        worker.finished.connect(lambda: self.btn_updates.setEnabled(True))
-        worker.finished.connect(lambda: self._clear_update_worker(worker))
-        self._update_worker = worker
-        worker.start()
-
-    def _clear_update_worker(self, worker):
-        if self._update_worker is worker:
-            self._update_worker = None
-
-    def _on_update_error(self, message: str, manual: bool):
-        self.statusBar().clearMessage()
-        if manual:
-            QMessageBox.warning(self, "Update Check Failed", message)
-
-    def _on_update_checked(self, info: UpdateInfo, manual: bool):
-        self.statusBar().clearMessage()
-        if not info.update_available:
-            if manual:
-                QMessageBox.information(
-                    self,
-                    "No Updates",
-                    info.message or f"Version {APP_VERSION} is the latest version.",
-                )
-            return
-        self._prompt_for_update(info)
-
-    def _prompt_for_update(self, info: UpdateInfo):
-        box = QMessageBox(self)
-        box.setWindowTitle("Update Available")
-        box.setIcon(QMessageBox.Icon.Information)
-        box.setText(f"Folder File Renamer {info.latest_version} is available.")
-        box.setInformativeText(
-            f"You are running {info.current_version}. Download the verified update now?"
-        )
-        if info.notes:
-            box.setDetailedText(info.notes[:4000])
-        download_btn = box.addButton("Download", QMessageBox.ButtonRole.AcceptRole)
-        release_btn = box.addButton("Open Release", QMessageBox.ButtonRole.ActionRole)
-        box.addButton("Later", QMessageBox.ButtonRole.RejectRole)
-        box.exec()
-        clicked = box.clickedButton()
-        if clicked is download_btn:
-            self._start_update_download(info)
-        elif clicked is release_btn and info.release_url:
-            QDesktopServices.openUrl(QUrl(info.release_url))
-
-    def _start_update_download(self, info: UpdateInfo):
-        if self._update_worker and self._update_worker.isRunning():
-            QMessageBox.information(self, "Updates", "An update operation is already running.")
-            return
-        progress = QProgressDialog("Downloading update...", "Cancel", 0, max(info.asset_size, 1), self)
-        progress.setCancelButton(None)
-        progress.setWindowTitle("Downloading Update")
-        progress.setWindowModality(Qt.WindowModality.WindowModal)
-        progress.setAutoClose(False)
-        progress.setAutoReset(False)
-        progress.show()
-        self._update_progress = progress
-
-        worker = UpdateDownloadWorker(info)
-        worker.download_progress.connect(self._on_update_download_progress)
-        worker.download_finished.connect(self._on_update_download_finished)
-        worker.download_error.connect(self._on_update_download_error)
-        worker.finished.connect(lambda: self._clear_update_worker(worker))
-        self._update_worker = worker
-        worker.start()
-
-    def _on_update_download_progress(self, current: int, total: int):
-        if not self._update_progress:
-            return
-        if total > 0 and self._update_progress.maximum() != total:
-            self._update_progress.setMaximum(total)
-        self._update_progress.setValue(current)
-
-    def _on_update_download_finished(self, path: str):
-        if self._update_progress:
-            self._update_progress.close()
-            self._update_progress = None
-        folder = os.path.dirname(path)
-        QDesktopServices.openUrl(QUrl.fromLocalFile(folder))
-        QMessageBox.information(
-            self,
-            "Update Ready",
-            "The update was downloaded and verified.\n\n"
-            "Close Folder File Renamer, then run the downloaded EXE or replace your current copy.",
-        )
-
-    def _on_update_download_error(self, message: str):
-        if self._update_progress:
-            self._update_progress.close()
-            self._update_progress = None
-        QMessageBox.warning(self, "Update Download Failed", message)
+        self._update_controller.check_for_updates(manual=True)
 
     def dragEnterEvent(self, event):
         if event.mimeData().hasUrls():
             event.acceptProposedAction()
 
     def dropEvent(self, event):
-        self._start_scan([url.toLocalFile() for url in event.mimeData().urls()])
+        paths = [url.toLocalFile() for url in event.mimeData().urls() if url.toLocalFile()]
+        if paths:
+            self._start_scan(paths)
 
     def _on_clear(self):
+        for w in list(self._scan_workers):
+            w.cancel()
         if self._translation_worker:
             self._translation_worker.cancel()
+        for w in list(self._retry_workers):
+            w.cancel()
+        self._retrying_paths.clear()
+        self._preview_mode = ""
         self.file_queue.clear()
         self.preview.clear()
         self.progress_bar.reset()
         self.statusBar().clearMessage()
+
+    def _on_scan_filename_issues(self):
+        files = self.file_queue.get_all_files()
+        if not files:
+            QMessageBox.information(self, "Filename Issues", "Add files or folders before scanning.")
+            return
+        issues = audit_paths(files, self.config)
+        self.preview.clear()
+        self._preview_mode = "issues"
+        if not issues:
+            self.progress_bar.reset()
+            self.statusBar().showMessage("No filename issues found")
+            QMessageBox.information(self, "Filename Issues", "No filename issues found.")
+            return
+        self.preview.begin_bulk()
+        try:
+            for issue in issues:
+                self.preview.add_row(issue.path, issue.original_name)
+                self.preview.set_translated(issue.path, issue.fixed_name)
+                row = self.preview._row_for(issue.path)
+                if row is not None:
+                    note = "\n".join(issue.issues)
+                    for col in (self.preview.ORIG_COL, self.preview.TRANS_COL):
+                        item = self.preview.table.item(row, col)
+                        if item:
+                            item.setToolTip(note)
+                self.file_queue.set_status(issue.path, "issue")
+        finally:
+            self.preview.end_bulk()
+        self.progress_bar.set_total(len(issues))
+        self.progress_bar.set_progress(len(issues), len(issues))
+        self.progress_bar.set_approved_count(self.preview.approved_count)
+        self._refresh_summary()
+        self.statusBar().showMessage(f"{len(issues)} filename issue(s) found")
+
+    def _on_quick_fix(self):
+        if self._preview_mode != "issues" or not self.preview.get_approved_renames():
+            self._on_scan_filename_issues()
+            approved = self.preview.get_approved_renames()
+            if not approved:
+                return
+            reply = QMessageBox.question(
+                self,
+                "Confirm Quick Fix",
+                f"Apply safe filename fixes to {len(approved)} file(s)?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            )
+            if reply != QMessageBox.StandardButton.Yes:
+                return
+        self._on_apply()
 
     def _on_add_folder(self):
         folder = QFileDialog.getExistingDirectory(self, "Select Folder")
@@ -237,7 +210,7 @@ class MainWindow(QMainWindow):
     def _on_add_files(self):
         exts = " ".join(f"*{e}" for e in self.config.file_extensions)
         files, _ = QFileDialog.getOpenFileNames(
-            self, "Select Files", filter=f"Video Files ({exts});;All Files (*)"
+            self, "Select Files", filter=f"Supported Files ({exts});;All Files (*)"
         )
         if files:
             self._start_scan(files)
@@ -247,15 +220,15 @@ class MainWindow(QMainWindow):
             paths, set(self.config.file_extensions), self.config.scan_subdirectories
         )
         worker.file_found.connect(self.file_queue.add_file)
-        worker.start()
         self._scan_workers.append(worker)
 
         def _on_finished(n, w=worker):
-            self.statusBar().showMessage(f"{n} files scanned")
+            self.statusBar().showMessage(f"{n} file{'s' if n != 1 else ''} scanned")
             if w in self._scan_workers:
                 self._scan_workers.remove(w)
 
         worker.finished.connect(_on_finished)
+        worker.start()
 
     def _get_provider(self):
         if self.config.provider == "deepl" and self.config.deepl_key:
@@ -269,6 +242,8 @@ class MainWindow(QMainWindow):
         return None
 
     def _on_translate_all(self):
+        if self._translation_worker is not None:
+            return
         files = self.file_queue.get_pending_files()
         if not files:
             return
@@ -279,6 +254,9 @@ class MainWindow(QMainWindow):
                 "Configure an API key in Settings before translating."
             )
             return
+        if self._preview_mode == "issues":
+            self.preview.clear()
+        self._preview_mode = "translate"
         jobs = []
         self.statusBar().showMessage(f"Preparing {len(files)} files…")
         self.preview.table.setUpdatesEnabled(False)
@@ -300,14 +278,18 @@ class MainWindow(QMainWindow):
                 ))
         finally:
             self.preview.table.setUpdatesEnabled(True)
-            self.preview.table.setSortingEnabled(True)
         if not jobs:
+            self.statusBar().showMessage("No Japanese filenames found to translate")
             return
-        batch_size = 50 if self.config.provider == "deepl" else 5
+        is_deepl = self.config.provider == "deepl"
+        batch_size = 50 if is_deepl else 5
+        max_texts = 50 if is_deepl else 20
         w = TranslationWorker(
-            provider, jobs,
+            provider,
+            jobs,
             batch_size=batch_size,
             delay_ms=self.config.batch_delay_ms,
+            max_texts_per_batch=max_texts,
         )
         w.file_status_changed.connect(self.file_queue.set_status)
         w.translation_result.connect(self._on_translation_result)
@@ -318,35 +300,50 @@ class MainWindow(QMainWindow):
         w.finished.connect(self._on_translation_done)
         self._result_count = 0
         self.preview.begin_bulk()
-        w.start()
         self._translation_worker = w
         self.progress_bar.set_total(len(jobs))
+        self.progress_bar.set_running(True)
         self.btn_translate.setEnabled(False)
+        w.start()
 
     def _on_translation_result(self, file_id: str, indices: list, translated: list):
+        if self.preview._row_for(file_id) is None:
+            return
         segs = self.preview.get_segments(file_id)
         reconstructed = reconstruct(segs, dict(zip(indices, translated)))
         ext = Path(file_id).suffix
         sanitized = sanitize(reconstructed, self.config.sanitization)
         limit = self.config.max_filename_chars
-        if limit > 0 and len(sanitized) > limit:
-            sanitized = sanitized[:limit].rstrip()
-        stem = safe_filename_length(sanitized, ext)
+        stem = safe_filename_length(sanitized, ext, max_chars=limit)
+        if not stem:
+            self.preview.set_error(file_id, "Filename is empty after sanitization")
+            self.file_queue.set_status(file_id, "error")
+            return
         self.preview.set_translated(file_id, stem + ext)
         self._result_count += 1
         if self._result_count % 50 == 0:
             self.progress_bar.set_approved_count(self.preview.approved_count)
 
-    def _on_translation_done(self):
-        self.btn_translate.setEnabled(True)
-        approved  = self.preview.count_by_status("approved")
-        errors    = self.preview.count_by_status("error")
+    def _refresh_summary(self):
+        approved = self.preview.count_by_status("approved")
+        errors = self.preview.count_by_status("error")
         conflicts = self.preview.count_by_status("conflict")
         self.progress_bar.set_summary(approved, errors, conflicts)
+
+    def _on_translation_done(self):
+        self._translation_worker = None
+        self.btn_translate.setEnabled(True)
+        self.progress_bar.set_running(False)
+        self.progress_bar.set_approved_count(self.preview.approved_count)
+        self._refresh_summary()
+        errors = self.preview.count_by_status("error")
+        conflicts = self.preview.count_by_status("conflict")
         if errors + conflicts > 0:
             self.preview.btn_show_issues.click()
 
     def _on_retry_file(self, fp: str):
+        if fp in self._retrying_paths:
+            return
         provider = self._get_provider()
         if not provider:
             QMessageBox.warning(
@@ -361,19 +358,29 @@ class MainWindow(QMainWindow):
         jp = collect_japanese(segs)
         if not jp:
             return
+        self._retrying_paths.add(fp)
         self.preview.set_pending(fp)
+        self.file_queue.set_status(fp, "translating")
         job = TranslationJob(
             file_id=fp,
             japanese_segments=[t for _, t in jp],
             segment_indices=[i for i, _ in jp],
         )
-        w = TranslationWorker(provider, [job], batch_size=1, delay_ms=0)
+        w = TranslationWorker(provider, [job], batch_size=1, delay_ms=0, max_texts_per_batch=50)
+        w.file_status_changed.connect(self.file_queue.set_status)
         w.translation_result.connect(self._on_translation_result)
         w.translation_error.connect(self.preview.set_error)
-        w.finished.connect(lambda ww=w: self._retry_workers.remove(ww)
-                           if ww in self._retry_workers else None)
-        w.start()
+
+        def _on_retry_done(ww=w, path=fp):
+            self._retrying_paths.discard(path)
+            if ww in self._retry_workers:
+                self._retry_workers.remove(ww)
+            self.progress_bar.set_approved_count(self.preview.approved_count)
+            self._refresh_summary()
+
+        w.finished.connect(_on_retry_done)
         self._retry_workers.append(w)
+        w.start()
 
     def _on_stop(self):
         if self._translation_worker:
@@ -382,6 +389,18 @@ class MainWindow(QMainWindow):
     def _on_apply(self):
         approved = self.preview.get_approved_renames()
         if not approved:
+            return
+        invalid = []
+        for _, new in approved:
+            ok, reason = validate_manual_filename(new)
+            if not ok:
+                invalid.append(f"{new!r}: {reason}")
+        if invalid:
+            QMessageBox.warning(
+                self,
+                "Invalid Filenames",
+                f"{len(invalid)} target filename(s) are invalid:\n" + "\n".join(invalid[:5]),
+            )
             return
         renames = [
             (old, os.path.join(os.path.dirname(old), new))
@@ -411,30 +430,41 @@ class MainWindow(QMainWindow):
             )
             if reply != QMessageBox.StandardButton.Yes:
                 return
-            renames = [(o, n) for o, n in renames if o not in missing]
+            missing_set = set(missing)
+            renames = [(o, n) for o, n in renames if o not in missing_set]
+        if not renames:
+            return
         results = apply_renames(renames)
         session = {
             "timestamp": datetime.now().isoformat(timespec="seconds"),
-            "provider": self.config.provider,
-            "model": (self.config.openrouter_model
-                      if self.config.provider == "openrouter" else None),
+            "provider": self.config.provider if self._preview_mode != "issues" else "quick-fix",
+            "model": (
+                self.config.openrouter_model
+                if self._preview_mode != "issues" and self.config.provider == "openrouter"
+                else None
+            ),
             "source_dirs": list({os.path.dirname(r["old_path"]) for r in results}),
             "files": results,
             "stats": {
                 "renamed": sum(1 for r in results if r["status"] == "renamed"),
-                "failed":  sum(1 for r in results if r["status"] == "failed"),
+                "failed": sum(1 for r in results if r["status"] == "failed"),
             },
         }
-        save_session(session)
+        if session["stats"]["renamed"] > 0:
+            save_session(session)
         for r in results:
             if r["status"] == "renamed":
                 self.preview.mark_applied(r["old_path"])
                 self.file_queue.update_path(r["old_path"], r["new_path"])
             else:
-                self.preview.mark_failed(r["old_path"])
+                self.preview.mark_failed(r["old_path"], r.get("error") or "")
+        self._refresh_summary()
         n, f = session["stats"]["renamed"], session["stats"]["failed"]
         self.statusBar().showMessage(f"Applied: {n} renamed, {f} failed")
-        def _s(count): return "s" if count != 1 else ""
+
+        def _s(count):
+            return "s" if count != 1 else ""
+
         if f:
             QMessageBox.warning(
                 self, "Apply Complete",
@@ -447,12 +477,15 @@ class MainWindow(QMainWindow):
             )
 
     def closeEvent(self, event):
-        for w in self._scan_workers:
-            w.cancel()
+        workers = list(self._scan_workers) + list(self._retry_workers)
         if self._translation_worker:
-            self._translation_worker.cancel()
-        for w in self._retry_workers:
+            workers.append(self._translation_worker)
+        for w in workers:
             w.cancel()
+        for w in workers:
+            if w.isRunning():
+                w.wait(2000)
+        self._update_controller.shutdown(timeout_ms=2000)
         event.accept()
 
     def _on_settings(self):
@@ -461,4 +494,10 @@ class MainWindow(QMainWindow):
             self.config.save()
 
     def _on_history(self):
-        HistoryDialog(parent=self).exec()
+        dlg = HistoryDialog(parent=self)
+        if dlg.exec() and dlg.reverted_pairs:
+            for new_path, old_path in dlg.reverted_pairs:
+                self.file_queue.update_path(new_path, old_path)
+            self.statusBar().showMessage(
+                f"Reverted {len(dlg.reverted_pairs)} file(s)"
+            )

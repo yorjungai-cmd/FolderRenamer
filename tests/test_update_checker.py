@@ -118,6 +118,8 @@ def test_download_update_accepts_matching_sha256(tmp_path, mocker):
 def test_download_update_rejects_mismatched_sha256(tmp_path, mocker):
     from core.update_checker import UpdateError, UpdateInfo, download_update
 
+    existing = tmp_path / "FolderFileRenamer-v0.2.0.exe"
+    existing.write_bytes(b"existing good binary")
     info = UpdateInfo(
         current_version="0.1.0",
         latest_version="0.2.0",
@@ -130,12 +132,38 @@ def test_download_update_rejects_mismatched_sha256(tmp_path, mocker):
         checksum_url="https://example.test/app.exe.sha256",
     )
     mocker.patch("httpx.stream", return_value=_StreamResponse(b"new exe bytes"))
-    mocker.patch("httpx.get", return_value=_response(content=b"0" * 64))
+    mock_get = mocker.patch("httpx.get", return_value=_response(content=b"0" * 64))
 
     with pytest.raises(UpdateError, match="Checksum verification failed"):
         download_update(info, tmp_path)
 
+    # Checksum download follows GitHub 302 redirects and never clobbers an existing file on failure.
+    assert mock_get.call_args.kwargs.get("follow_redirects") is True
+    assert existing.read_bytes() == b"existing good binary"
+    assert not (tmp_path / "FolderFileRenamer-v0.2.0.exe.download").exists()
+
+
+def test_download_update_honors_cancel_flag(tmp_path, mocker):
+    from core.update_checker import UpdateError, UpdateInfo, download_update
+
+    info = UpdateInfo(
+        current_version="0.1.0",
+        latest_version="0.2.0",
+        update_available=True,
+        release_url="https://example.test/release",
+        asset_url="https://example.test/app.exe",
+        asset_name="FolderFileRenamer-v0.2.0.exe",
+        asset_size=123,
+        notes="",
+        checksum_url="https://example.test/app.exe.sha256",
+    )
+    mocker.patch("httpx.stream", return_value=_StreamResponse(b"chunk"))
+
+    with pytest.raises(UpdateError, match="cancelled"):
+        download_update(info, tmp_path, cancel_flag=lambda: True)
+
     assert not (tmp_path / "FolderFileRenamer-v0.2.0.exe").exists()
+    assert not (tmp_path / "FolderFileRenamer-v0.2.0.exe.download").exists()
 
 
 class _StreamResponse:

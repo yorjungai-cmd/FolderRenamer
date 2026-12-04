@@ -16,11 +16,21 @@ class UpdateCheckWorker(QThread):
     update_checked = pyqtSignal(object)
     update_error = pyqtSignal(str)
 
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._cancel = False
+
+    def cancel(self):
+        self._cancel = True
+
     def run(self):
         try:
-            self.update_checked.emit(check_for_update(APP_VERSION, GITHUB_OWNER, GITHUB_REPO))
+            info = check_for_update(APP_VERSION, GITHUB_OWNER, GITHUB_REPO)
+            if not self._cancel:
+                self.update_checked.emit(info)
         except Exception as e:
-            self.update_error.emit(str(e))
+            if not self._cancel:
+                self.update_error.emit(str(e))
 
 
 class UpdateDownloadWorker(QThread):
@@ -32,6 +42,10 @@ class UpdateDownloadWorker(QThread):
         super().__init__(parent)
         self.update_info = update_info
         self.target_dir = target_dir or default_update_dir()
+        self._cancel = False
+
+    def cancel(self):
+        self._cancel = True
 
     def run(self):
         try:
@@ -39,7 +53,10 @@ class UpdateDownloadWorker(QThread):
                 self.update_info,
                 self.target_dir,
                 progress_callback=self.download_progress.emit,
+                cancel_flag=lambda: self._cancel,
             )
-            self.download_finished.emit(str(path))
+            if not self._cancel:
+                self.download_finished.emit(str(path))
         except Exception as e:
-            self.download_error.emit(str(e))
+            if not self._cancel:
+                self.download_error.emit(str(e))

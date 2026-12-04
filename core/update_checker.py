@@ -61,6 +61,7 @@ def get_latest_release(owner: str, repo: str, timeout_s: int = 10) -> dict:
             "User-Agent": "FolderFileRenamer-Updater",
         },
         timeout=timeout_s,
+        follow_redirects=True,
     )
     if response.status_code == 404:
         return {}
@@ -120,7 +121,7 @@ def _expected_sha256(checksum_text: str) -> str:
 
 
 def _download_checksum(url: str, timeout_s: int) -> str:
-    response = httpx.get(url, timeout=timeout_s)
+    response = httpx.get(url, timeout=timeout_s, follow_redirects=True)
     response.raise_for_status()
     return _expected_sha256(response.content.decode("utf-8", errors="replace"))
 
@@ -138,6 +139,7 @@ def download_update(
     target_dir: str | Path,
     progress_callback: Callable[[int, int], None] | None = None,
     timeout_s: int = 60,
+    cancel_flag: Callable[[], bool] | None = None,
 ) -> Path:
     if not update_info.update_available or not update_info.asset_url or not update_info.asset_name:
         raise UpdateError("No update asset is available to download.")
@@ -146,7 +148,10 @@ def download_update(
 
     target = Path(target_dir)
     target.mkdir(parents=True, exist_ok=True)
-    output = target / update_info.asset_name
+    safe_name = Path(update_info.asset_name).name
+    if not safe_name or safe_name in (".", ".."):
+        raise UpdateError("Invalid update asset filename.")
+    output = target / safe_name
     temp = output.with_suffix(output.suffix + ".download")
     bytes_read = 0
 
@@ -156,19 +161,25 @@ def download_update(
             total = int(response.headers.get("content-length") or update_info.asset_size or 0)
             with temp.open("wb") as f:
                 for chunk in response.iter_bytes():
+                    if cancel_flag and cancel_flag():
+                        raise UpdateError("Update download cancelled.")
                     if not chunk:
                         continue
                     f.write(chunk)
                     bytes_read += len(chunk)
                     if progress_callback:
                         progress_callback(bytes_read, total)
-        temp.replace(output)
+
+        if cancel_flag and cancel_flag():
+            raise UpdateError("Update download cancelled.")
 
         expected = _download_checksum(update_info.checksum_url, timeout_s)
-        actual = _sha256_file(output)
+        actual = _sha256_file(temp)
         if actual != expected:
-            output.unlink(missing_ok=True)
+            temp.unlink(missing_ok=True)
             raise UpdateError("Checksum verification failed.")
+
+        temp.replace(output)
         return output
     except UpdateError:
         temp.unlink(missing_ok=True)

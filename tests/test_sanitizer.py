@@ -48,3 +48,17 @@ def test_remove_control_chars():
 def test_rules_off_by_default_dont_apply():
     cfg = SanitizationConfig()  # collapse_spaces=False, remove_control_chars=False
     assert sanitize('a  b', cfg) == 'a  b'
+
+
+def test_unreadable_characters_removed_without_damaging_thai():
+    assert sanitize('ฮายาเสะ\u200b ยูกะ\ue000\ud800', _cfg(remove_control_chars=True)) == 'ฮายาเสะ ยูกะ'
+
+
+def test_stray_latin_marks_removed_and_accents_kept():
+    assert sanitize('Title \u030b café ฮายาเสะ', _cfg(collapse_spaces=True)) == 'Title café ฮายาเสะ'
+
+
+def test_reserved_names_and_mixed_trailing_dots_spaces():
+    assert sanitize('CON', _cfg()) == 'CON_'
+    assert sanitize('con.backup', _cfg()) == 'con_.backup'
+    assert sanitize('title. . ', _cfg()) == 'title'

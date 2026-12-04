@@ -72,3 +72,41 @@ def test_prune_keeps_max_50(tmp_path):
             save_session(_make_session())
             time.sleep(0.005)
         assert len(list_sessions()) <= MAX_SESSIONS
+
+
+def test_revert_does_not_overwrite_existing_old_path(tmp_path):
+    old_file = tmp_path / "old.mp4"
+    new_file = tmp_path / "new.mp4"
+    old_file.write_text("new unrelated data")
+    new_file.write_text("renamed data")
+
+    session = _make_session(old=str(old_file), new=str(new_file))
+    with _patched(tmp_path):
+        from core.session_store import save_session, revert_session
+        path = save_session(session)
+        result = revert_session(path)
+        assert result["reverted"] == 0
+        assert result["failed"] == 1
+        assert old_file.read_text() == "new unrelated data"
+        assert new_file.read_text() == "renamed data"
+
+
+def test_revert_twice_skips_already_reverted_entries(tmp_path):
+    old_file = tmp_path / "old.mp4"
+    new_file = tmp_path / "new.mp4"
+    new_file.write_text("original")
+
+    session = _make_session(old=str(old_file), new=str(new_file))
+    with _patched(tmp_path):
+        from core.session_store import save_session, load_session, revert_session
+        path = save_session(session)
+        first = revert_session(path)
+        assert first == {"reverted": 1, "skipped": 0, "failed": 0}
+        assert load_session(path).get("reverted") is True
+
+        # Even if a new file later reuses new_file's name, a second revert must skip it.
+        new_file.write_text("brand new")
+        second = revert_session(path)
+        assert second == {"reverted": 0, "skipped": 1, "failed": 0}
+        assert old_file.read_text() == "original"
+        assert new_file.read_text() == "brand new"

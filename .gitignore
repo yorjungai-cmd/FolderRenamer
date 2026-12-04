@@ -24,6 +24,9 @@ venv/
 Thumbs.db
 desktop.ini
 
-# Logs
+# Logs & local tool artifacts
 *.log
+.ai_temp_log.txt
 .claude/
+.codex/
+.agents/

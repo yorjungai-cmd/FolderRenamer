@@ -5,6 +5,78 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [0.2.14] — 2026-10-04
+
+### Fixed
+- The bottom-right action now changes from Stop to Apply Approved when translation finishes or is stopped.
+- Initial window size fits the available screen area, keeping footer actions accessible on scaled and remote desktops.
+- Apply Approved follows approval, rejection, conflict resolution and applied-file counts.
+- Translation completion releases its worker and restores actions; scan completion handlers are connected before starting.
+
+### Changed
+- Filename trimming keeps whole words, balanced brackets and trailing chapter/volume numbers within character and UTF-8 limits.
+- Filename cleanup handles invisible characters, stray Latin combining marks and reserved Windows names while preserving Thai text.
+
+---
+
+## [0.2.13] — 2026-07-09
+
+### Fixed
+- Scanning filename issues after clearing the queue now resets the preview filter to `All`, so approved quick-fix rows are visible instead of being hidden by a stale `Issues` filter.
+
+---
+
+## [0.2.12] — 2026-07-09
+
+### Fixed
+- Quick Fix deduplication now treats proposed names case-insensitively, avoiding cross-device collisions on Windows/macOS/Android targets.
+- Added regression coverage that Quick Fix rename operations preserve file bytes and only change the filesystem name.
+
+---
+
+## [0.2.11] — 2026-07-09
+
+### Added
+- **Quick Fix settings** — Settings now includes checkboxes for which filename issues Quick Fix is allowed to repair.
+- **Trailing tag cleanup** — optional Quick Fix rule removes ending metadata tags like `(AI Generated)`, `[Digital]`, `(English)`, and `[MTL]`.
+
+---
+
+## [0.2.10] — 2026-07-09
+
+### Added
+- **Filename issue scan** — after adding files or folders, scan queued filenames for long names, trailing spaces/dots, hidden-style names, reserved Windows names, emoji/pictographs, control/format/private-use characters, full-width compatibility characters, and repeated spaces.
+- **Quick fix preview** — risky filenames are loaded into the preview table with suggested safe names, issue tooltips, and a toolbar **Quick Fix** action that applies approved fixes through the normal rename engine.
+
+---
+
+## [0.2.9] — 2026-07-09
+
+### Fixed
+- Explorer shell rename now uses the reliable selected-file token (`"%1"`) for static verbs, fixing the no-op right-click action seen with `%*`.
+- Missing shell arguments now show a Windows error dialog instead of failing silently from the windowless EXE.
+
+---
+
+## [0.2.8] — 2026-07-09
+
+### Added
+- **Explorer multi-select rename** — select multiple supported video, `.cbz`, or `.cbr` files in Explorer, then run the right-click rename action once for the whole selection.
+
+---
+
+## [0.2.7] — 2026-07-09
+
+### Added
+- **Explorer fast rename** — right-click one or more supported video, `.cbz`, or `.cbr` files and run Japanese-to-English filename conversion without opening the main window.
+- `.cbz` and `.cbr` are included in the default scan/filter list for comic archives.
+
+### Fixed
+- The Explorer context-menu installer now avoids stale dev builds: when source files are newer than `dist\FolderFileRenamer.exe`, it registers the source entrypoint instead of the old EXE.
+- Shell rename failures now show a Windows error dialog instead of disappearing silently from the windowless EXE.
+
+---
+
 ## [0.2.6] — 2026-06-09
 
 ### Fixed

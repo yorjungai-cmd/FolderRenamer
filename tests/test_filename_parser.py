@@ -57,3 +57,17 @@ def test_year_in_parens_preserved():
     segs = parse_filename("タイトル (2023)")
     preserved = [s.text for s in segs if s.kind == "preserved"]
     assert "(2023)" in preserved
+
+
+def test_fullwidth_ascii_does_not_trigger_japanese():
+    assert has_japanese("Movie（2024）") is False
+    assert has_japanese("ＡＢＣ １２３") is False
+
+
+def test_inline_numbers_stay_in_japanese_phrase_while_trailing_digits_stay_separate():
+    segs = parse_filename("第1話 彼女と3日間過ごした！")
+    jp_texts = [t for _, t in collect_japanese(segs)]
+    assert jp_texts == ["第1話", "彼女と3日間過ごした！"]
+
+    trailing = parse_filename("日本語0")
+    assert [t for _, t in collect_japanese(trailing)] == ["日本語"]

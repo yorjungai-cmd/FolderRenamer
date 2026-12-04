@@ -10,7 +10,11 @@ class ProgressBarWidget(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        self._running = False
+        self._approved_count = 0
         self._build_ui()
+        self.set_running(False)
+        self.set_approved_count(0)
 
     def _build_ui(self):
         layout = QVBoxLayout(self)
@@ -32,6 +36,10 @@ class ProgressBarWidget(QWidget):
         top.addWidget(self._count_lbl)
         top.addWidget(self._eta_lbl)
         top.addWidget(self._btn_stop)
+        self._btn_apply = QPushButton("✓ Apply Approved (0)")
+        self._btn_apply.setObjectName("btn-success")
+        self._btn_apply.clicked.connect(self.apply_requested)
+        top.addWidget(self._btn_apply)
         layout.addLayout(top)
 
         bottom = QHBoxLayout()
@@ -41,11 +49,7 @@ class ProgressBarWidget(QWidget):
         bottom.addStretch()
         self._btn_revert = QPushButton("🕒 Revert Last Session")
         self._btn_revert.clicked.connect(self.revert_requested)
-        self._btn_apply = QPushButton("✓ Apply Approved (0)")
-        self._btn_apply.setObjectName("btn-success")
-        self._btn_apply.clicked.connect(self.apply_requested)
         bottom.addWidget(self._btn_revert)
-        bottom.addWidget(self._btn_apply)
         layout.addLayout(bottom)
 
     def set_total(self, total: int):
@@ -65,7 +69,18 @@ class ProgressBarWidget(QWidget):
             self._eta_lbl.setText(f"~{int(seconds)}s")
 
     def set_approved_count(self, n: int):
+        self._approved_count = n
         self._btn_apply.setText(f"✓ Apply Approved ({n})")
+        self._btn_apply.setEnabled(n > 0 and not self._running)
+
+    def set_running(self, running: bool):
+        self._running = running
+        self._btn_stop.setVisible(running)
+        self._btn_stop.setEnabled(running)
+        self._btn_apply.setVisible(not running)
+        self._btn_apply.setEnabled(self._approved_count > 0 and not running)
+        if not running:
+            self._eta_lbl.setText("")
 
     def reset(self):
         self._bar.setMaximum(1)
@@ -73,7 +88,7 @@ class ProgressBarWidget(QWidget):
         self._count_lbl.setText("0 / 0")
         self._eta_lbl.setText("")
         self._summary_lbl.setText("")
-        self._btn_apply.setText("✓ Apply Approved (0)")
+        self.set_approved_count(0)
 
     def set_summary(self, approved: int, errors: int, conflicts: int):
         parts = [f"{approved} approved"]
