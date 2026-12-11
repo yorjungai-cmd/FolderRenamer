@@ -565,8 +565,11 @@ fn deduplicate_scanned_inspections(items: &mut [ScannedFileInspection]) {
         }
     }
 
+    // Group changing items by (folder, target name), in first-seen order.
+    let mut groups: Vec<(String, Vec<usize>)> = Vec::new();
+    let mut group_of: HashMap<(String, String), usize> = HashMap::new();
     let mut checked_dirs: HashSet<String> = HashSet::new();
-    for item in items.iter_mut() {
+    for (i, item) in items.iter().enumerate() {
         if item.fixed_name == item.original_name {
             continue;
         }
@@ -574,9 +577,9 @@ fn deduplicate_scanned_inspections(items: &mut [ScannedFileInspection]) {
             .parent()
             .unwrap_or_else(|| Path::new(""));
         let folder = folder_key(raw_dir);
-        let seen = seen_by_folder.entry(folder.clone()).or_default();
         if !checked_dirs.contains(&folder) && !raw_dir.as_os_str().is_empty() && raw_dir.is_dir() {
             checked_dirs.insert(folder.clone());
+            let seen = seen_by_folder.entry(folder.clone()).or_default();
             let moving = changing_sources_by_folder.get(&folder);
             if let Ok(entries) = fs::read_dir(raw_dir) {
                 for entry in entries.flatten() {
@@ -587,25 +590,71 @@ fn deduplicate_scanned_inspections(items: &mut [ScannedFileInspection]) {
                 }
             }
         }
-
-        let name = item.fixed_name.clone();
-        if seen.contains(&name.to_lowercase())
-            && name.to_lowercase() != item.original_name.to_lowercase()
-        {
-            let (stem, ext) = split_ext(&name);
-            let mut i = 2usize;
-            loop {
-                let tag = format!("_{i}{ext}");
-                let candidate = format!("{}{}", safe_filename_length(stem, &tag, MAX_CHARS, 0), tag);
-                if !seen.contains(&candidate.to_lowercase()) {
-                    item.fixed_name = candidate;
-                    break;
-                }
-                i += 1;
-            }
-        }
-        seen.insert(item.fixed_name.to_lowercase());
+        let key = (folder.clone(), item.fixed_name.to_lowercase());
+        let g = *group_of.entry(key).or_insert_with(|| {
+            groups.push((folder, Vec::new()));
+            groups.len() - 1
+        });
+        groups[g].1.push(i);
     }
+
+    // Unique names keep their spot first, so numbering never steals one.
+    let mut clashing = Vec::new();
+    for (folder, idx) in groups {
+        let seen = seen_by_folder.entry(folder.clone()).or_default();
+        let name = items[idx[0]].fixed_name.to_lowercase();
+        if idx.len() == 1 && !seen.contains(&name) {
+            seen.insert(name);
+        } else {
+            clashing.push((folder, idx));
+        }
+    }
+
+    // Clashing names become `_1`, `_2`, … in original-name order.
+    for (folder, mut idx) in clashing {
+        let seen = seen_by_folder.entry(folder).or_default();
+        idx.sort_by(|&a, &b| natural_cmp(&items[a].original_name, &items[b].original_name));
+        let mut n = 1usize;
+        for i in idx {
+            let name = items[i].fixed_name.clone();
+            let (stem, ext) = split_ext(&name);
+            let candidate = loop {
+                let tag = format!("_{n}{ext}");
+                n += 1;
+                let c = format!("{}{}", safe_filename_length(stem, &tag, MAX_CHARS, 0), tag);
+                if !seen.contains(&c.to_lowercase()) {
+                    break c;
+                }
+            };
+            seen.insert(candidate.to_lowercase());
+            items[i].fixed_name = candidate;
+        }
+    }
+}
+
+/// Case-insensitive natural order, so `ep2` sorts before `ep10`.
+fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
+    #[derive(PartialEq, Eq, PartialOrd, Ord)]
+    enum Chunk {
+        Num(usize, String),
+        Text(String),
+    }
+    fn key(s: &str) -> Vec<Chunk> {
+        static RE: OnceLock<Regex> = OnceLock::new();
+        let re = RE.get_or_init(|| Regex::new(r"[0-9]+|[^0-9]+").expect("valid chunk regex"));
+        re.find_iter(s)
+            .map(|m| {
+                let t = m.as_str();
+                if t.as_bytes()[0].is_ascii_digit() {
+                    let d = t.trim_start_matches('0');
+                    Chunk::Num(d.len(), d.to_string())
+                } else {
+                    Chunk::Text(t.to_lowercase())
+                }
+            })
+            .collect()
+    }
+    key(a).cmp(&key(b)).then_with(|| a.cmp(b))
 }
 
 fn folder_key(dir: &Path) -> String {
@@ -922,6 +971,26 @@ mod tests {
         assert!(!trimmed.contains_key(&skipped));
         assert_eq!(trimmed.get(&f1).unwrap(), "SamePrefix_2.mp4");
         assert_eq!(trimmed.get(&f2).unwrap(), "SamePrefix_3.mp4");
+    }
+
+    #[test]
+    fn inspect_files_numbers_clashes_by_original_name() {
+        assert_eq!(natural_cmp("ep2", "EP10"), std::cmp::Ordering::Less);
+
+        let dir = tempdir().unwrap();
+        let later = dir.path().join("Show😀.mp4");
+        let first = dir.path().join("Show🔥.mp4");
+        fs::write(&later, "a").unwrap();
+        fs::write(&first, "b").unwrap();
+        let inspected = inspect_files(
+            &[
+                later.to_string_lossy().into_owned(),
+                first.to_string_lossy().into_owned(),
+            ],
+            &AppConfig::default(),
+        );
+        assert_eq!(inspected[0].fixed_name, "Show_2.mp4");
+        assert_eq!(inspected[1].fixed_name, "Show_1.mp4");
     }
 
     #[test]

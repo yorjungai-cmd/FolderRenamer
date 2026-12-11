@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  autoNumberDuplicates,
   computeWorkspaceCounts,
   inspectionToRow,
   matchesUnifiedFilter,
@@ -60,6 +61,24 @@ describe("unified previewState", () => {
       flagged.map((r, i) => (i === 1 ? { ...r, checked: false } : r))
     );
     expect(uncheckedSecond[0].status).toBe("ready");
+  });
+
+  it("numbers duplicate new names _1, _2 in original-name order", () => {
+    const rows = [
+      inspectionToRow(makeInspection({ path: "C:\\vid\\第10話.mp4", fixed_name: "Title.mp4" })),
+      inspectionToRow(makeInspection({ path: "C:\\vid\\Title.mp4" })),
+      inspectionToRow(makeInspection({ path: "C:\\vid\\第2話.mp4", fixed_name: "title.mp4" })),
+      inspectionToRow(makeInspection({ path: "C:\\vid\\solo.mp4", fixed_name: "Solo.mp4" })),
+    ];
+    const numbered = autoNumberDuplicates(rows);
+    expect(numbered.map((r) => r.newName)).toEqual([
+      "Title_2.mp4",
+      "Title.mp4",
+      "title_1.mp4",
+      "Solo.mp4",
+    ]);
+    expect(autoNumberDuplicates(numbered)).toEqual(numbered);
+    expect(recheckConflictsForFolders(numbered).some((r) => r.status === "conflict")).toBe(false);
   });
 
   it("computes workspace counts and filters accurately", () => {

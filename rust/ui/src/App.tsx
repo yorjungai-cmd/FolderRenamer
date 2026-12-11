@@ -18,6 +18,7 @@ import {
   remapRenamedParents,
   getFolderKey,
   inspectionToRow,
+  autoNumberDuplicates,
   recheckConflictsForFolders,
   WINDOWS_MAX_PATH,
 } from "./logic/previewState";
@@ -185,7 +186,7 @@ export default function App() {
         }
         return row;
       });
-      return recheckConflictsForFolders(updated);
+      return recheckConflictsForFolders(autoNumberDuplicates(updated));
     });
   }, []);
 
@@ -333,7 +334,7 @@ export default function App() {
         setIsTranslating(false);
         setEtaSeconds(null);
         setRows((prev) => {
-          const checked = recheckConflictsForFolders(prev);
+          const checked = recheckConflictsForFolders(autoNumberDuplicates(prev));
           const counts = computeWorkspaceCounts(checked);
           if (counts.issuesTotal > 0) {
             setFilter("errors");

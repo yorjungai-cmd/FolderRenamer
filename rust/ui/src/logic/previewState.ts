@@ -77,6 +77,78 @@ export function inspectionToRow(item: ScannedFileInspection): FileRow {
   };
 }
 
+/** Mirrors Rust `split_ext`: only an ASCII-alphanumeric tail counts as an extension. */
+function splitExt(name: string): [string, string] {
+  const m = /^(\.*.*?)(\.[A-Za-z0-9]*)$/.exec(name);
+  return m && m[1].replace(/^\.+/, "") !== "" ? [m[1], m[2]] : [name, ""];
+}
+
+const byOriginal = (a: FileRow, b: FileRow) =>
+  a.originalName.localeCompare(b.originalName, undefined, {
+    numeric: true,
+    sensitivity: "base",
+  });
+
+/**
+ * Per folder, when renamed rows end up with the same name (e.g. after trimming),
+ * number them `_1`, `_2`, … in original-name order instead of flagging a conflict.
+ */
+export function autoNumberDuplicates(rows: FileRow[]): FileRow[] {
+  const taken = new Map<string, Set<string>>();
+  const takenIn = (fk: string) => {
+    let s = taken.get(fk);
+    if (!s) taken.set(fk, (s = new Set()));
+    return s;
+  };
+  const groups = new Map<string, { fk: string; idx: number[] }>();
+
+  rows.forEach((r, i) => {
+    const fk = getFolderKey(r.path);
+    const renaming =
+      r.checked &&
+      r.newName !== r.originalName &&
+      r.status !== "error" &&
+      r.status !== "translating" &&
+      r.status !== "applied";
+    if (!renaming) {
+      takenIn(fk).add((r.status === "applied" ? r.newName : r.originalName).toLowerCase());
+      return;
+    }
+    const key = `${fk}\0${r.newName.toLowerCase()}`;
+    const g = groups.get(key) ?? { fk, idx: [] };
+    g.idx.push(i);
+    groups.set(key, g);
+  });
+
+  // Unique names keep their spot first, so numbering never steals one.
+  for (const [key, g] of groups) {
+    const name = rows[g.idx[0]].newName.toLowerCase();
+    if (g.idx.length === 1 && !takenIn(g.fk).has(name)) {
+      takenIn(g.fk).add(name);
+      groups.delete(key);
+    }
+  }
+
+  const out = rows.slice();
+  for (const g of groups.values()) {
+    const used = takenIn(g.fk);
+    let n = 1;
+    for (const i of [...g.idx].sort((a, b) => byOriginal(rows[a], rows[b]))) {
+      const [stem, ext] = splitExt(rows[i].newName);
+      let candidate = `${stem}_${n}${ext}`;
+      while (used.has(candidate.toLowerCase())) candidate = `${stem}_${++n}${ext}`;
+      n++;
+      used.add(candidate.toLowerCase());
+      out[i] = {
+        ...rows[i],
+        newName: candidate,
+        fullPathLen: computeFullPathLen(rows[i].folder, candidate),
+      };
+    }
+  }
+  return out;
+}
+
 export function recheckConflictsForFolders(
   rows: FileRow[],
   dirtyFolderKeys?: Set<string>
