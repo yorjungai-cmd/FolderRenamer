@@ -661,6 +661,21 @@ export function SettingsModal({
                 <span>Include files in subfolders recursively</span>
               </label>
 
+              <label className="inline-flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={draft.rename_folders}
+                  onChange={(e) =>
+                    setDraft((p) => ({
+                      ...p,
+                      rename_folders: e.target.checked,
+                    }))
+                  }
+                  className="accent-[#6366f1]"
+                />
+                <span>Rename folder names too (added folder and its subfolders)</span>
+              </label>
+
               <div>
                 <div className="mb-1.5 text-[#374151]">
                   File extensions to include:

@@ -163,7 +163,8 @@ impl SessionStore {
         let mut data = self.load_session(path)?;
         let mut summary = RevertSummary::default();
 
-        for entry in &mut data.files {
+        // Reverse of apply order: parent folders are restored before their contents.
+        for entry in data.files.iter_mut().rev() {
             if entry.status != "renamed" {
                 continue;
             }

@@ -128,7 +128,26 @@ pub(crate) fn move_single(src: &Path, dst: &Path) -> std::io::Result<()> {
 
 /// Rename each `(old, new)` pair safely, supporting Windows case-only renames
 /// and swap/chain renames via two-phase temporary staging.
+///
+/// Pairs run deepest path first, one depth level at a time, so a folder is renamed
+/// only after everything inside it. Results come back in that order; reverting them
+/// in reverse restores parents before children.
 pub fn apply_renames(renames: &[(PathBuf, PathBuf)]) -> Vec<RenameResult> {
+    let mut by_depth: Vec<(usize, PathBuf, PathBuf)> = renames
+        .iter()
+        .map(|(o, n)| (abs_path(o).components().count(), o.clone(), n.clone()))
+        .collect();
+    by_depth.sort_by(|a, b| b.0.cmp(&a.0));
+    let mut results = Vec::with_capacity(renames.len());
+    for level in by_depth.chunk_by(|a, b| a.0 == b.0) {
+        let pairs: Vec<(PathBuf, PathBuf)> =
+            level.iter().map(|(_, o, n)| (o.clone(), n.clone())).collect();
+        results.extend(apply_renames_level(&pairs));
+    }
+    results
+}
+
+fn apply_renames_level(renames: &[(PathBuf, PathBuf)]) -> Vec<RenameResult> {
     if renames.is_empty() {
         return Vec::new();
     }
@@ -596,6 +615,23 @@ mod tests {
         assert!(results.iter().all(|r| r.status == RenameStatus::Renamed));
         assert_eq!(fs::read_to_string(&a).unwrap(), "from-b");
         assert_eq!(fs::read_to_string(&b).unwrap(), "from-a");
+    }
+
+    #[test]
+    fn renames_folder_and_its_contents_in_one_batch() {
+        let dir = tempdir().unwrap();
+        let folder = dir.path().join("作品");
+        fs::create_dir(&folder).unwrap();
+        fs::write(folder.join("映像.mp4"), "x").unwrap();
+
+        // Parent listed first on purpose: the engine must still do the child first.
+        let results = apply_renames(&[
+            (folder.clone(), dir.path().join("Work")),
+            (folder.join("映像.mp4"), folder.join("Video.mp4")),
+        ]);
+        assert!(results.iter().all(|r| r.status == RenameStatus::Renamed));
+        assert!(dir.path().join("Work").join("Video.mp4").exists());
+        assert!(!folder.exists());
     }
 
     #[test]

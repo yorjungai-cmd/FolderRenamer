@@ -27,6 +27,36 @@ export function computeFullPathLen(folder: string, filename: string): number {
   );
 }
 
+/**
+ * After a batch that renamed folders, rows inside those folders still point at the
+ * old folder path. `renamed` must be in apply order (deepest first) so nested
+ * folders compose: A/B/c -> A/B'/c -> A'/B'/c.
+ */
+export function remapRenamedParents(
+  rows: FileRow[],
+  renamed: { old_path: string; new_path: string }[]
+): FileRow[] {
+  if (renamed.length === 0) return rows;
+  return rows.map((row) => {
+    let path = row.path;
+    for (const r of renamed) {
+      const prefix = r.old_path.toLowerCase();
+      const next = path.charAt(prefix.length);
+      if (path.toLowerCase().startsWith(prefix) && (next === "\\" || next === "/")) {
+        path = r.new_path + path.slice(prefix.length);
+      }
+    }
+    if (path === row.path) return row;
+    const folder = getDirname(path);
+    return {
+      ...row,
+      path,
+      folder,
+      fullPathLen: computeFullPathLen(folder, row.newName),
+    };
+  });
+}
+
 export function inspectionToRow(item: ScannedFileInspection): FileRow {
   const changed = item.fixed_name !== item.original_name;
   return {

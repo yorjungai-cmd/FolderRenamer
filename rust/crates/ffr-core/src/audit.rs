@@ -170,15 +170,17 @@ fn trailing_tag_re() -> &'static Regex {
     })
 }
 
-/// Mirror Python's `os.path.splitext` behavior on a filename (not a path with separators).
+/// Like Python's `os.path.splitext`, but only an ASCII-alphanumeric tail counts as an
+/// extension, so folder names such as `Vol.1 作品` keep their whole name as the stem.
 pub fn split_ext(filename: &str) -> (&str, &str) {
     let leading_dots = filename.bytes().take_while(|&b| b == b'.').count();
     if let Some(rel_dot) = filename[leading_dots..].rfind('.') {
         let dot = leading_dots + rel_dot;
-        (&filename[..dot], &filename[dot..])
-    } else {
-        (filename, "")
+        if filename[dot + 1..].bytes().all(|b| b.is_ascii_alphanumeric()) {
+            return (&filename[..dot], &filename[dot..]);
+        }
     }
+    (filename, "")
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -697,6 +699,8 @@ mod tests {
         assert_eq!(split_ext("..dots"), ("..dots", ""));
         assert_eq!(split_ext("file."), ("file", "."));
         assert_eq!(split_ext("a.b.cbz"), ("a.b", ".cbz"));
+        assert_eq!(split_ext("Vol.1 作品"), ("Vol.1 作品", ""));
+        assert_eq!(split_ext("作品.第2巻"), ("作品.第2巻", ""));
     }
 
     #[test]

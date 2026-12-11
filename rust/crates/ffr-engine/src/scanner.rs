@@ -17,6 +17,7 @@ pub fn scan_paths<F>(
     paths: &[PathBuf],
     extensions: &[String],
     scan_subdirs: bool,
+    include_folders: bool,
     cancel: &CancellationToken,
     mut on_file: F,
 ) -> usize
@@ -36,10 +37,19 @@ where
                 count += 1;
             }
         } else if path.is_dir() {
+            if include_folders {
+                on_file(abs_path(path));
+                count += 1;
+            }
             if scan_subdirs {
-                for entry in WalkDir::new(path).into_iter().flatten() {
+                for entry in WalkDir::new(path).min_depth(1).into_iter().flatten() {
                     if cancel.is_cancelled() {
                         break;
+                    }
+                    if entry.file_type().is_dir() && include_folders {
+                        on_file(abs_path(entry.path()));
+                        count += 1;
+                        continue;
                     }
                     if !entry.file_type().is_file() {
                         continue;
@@ -56,6 +66,11 @@ where
                         break;
                     }
                     let full = entry.path();
+                    if include_folders && full.is_dir() {
+                        on_file(abs_path(&full));
+                        count += 1;
+                        continue;
+                    }
                     if !full.is_file() || !has_matching_extension(&full, &exts) {
                         continue;
                     }
@@ -90,12 +105,37 @@ mod tests {
             &[dir.path().to_path_buf()],
             &[".mp4".to_string()],
             false,
+            false,
             &cancel,
             |p| found.push(p),
         );
 
         assert_eq!(count, 1);
         assert_eq!(found, vec![abs_path(&video)]);
+    }
+
+    #[test]
+    fn include_folders_emits_root_and_subdirs() {
+        let dir = tempdir().unwrap();
+        let sub = dir.path().join("作品");
+        fs::create_dir(&sub).unwrap();
+        fs::write(sub.join("a.mp4"), "x").unwrap();
+
+        let mut found = Vec::new();
+        let cancel = CancellationToken::new();
+        scan_paths(
+            &[dir.path().to_path_buf()],
+            &[".mp4".to_string()],
+            true,
+            true,
+            &cancel,
+            |p| found.push(p),
+        );
+        found.sort();
+        assert_eq!(
+            found,
+            vec![abs_path(dir.path()), abs_path(&sub), abs_path(&sub.join("a.mp4"))]
+        );
     }
 
     #[test]
@@ -110,6 +150,7 @@ mod tests {
             &[dir.path().to_path_buf()],
             &[".mp4".to_string()],
             true,
+            false,
             &cancel,
             |p| {
                 found.push(p);

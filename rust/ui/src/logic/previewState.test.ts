@@ -4,6 +4,7 @@ import {
   inspectionToRow,
   matchesUnifiedFilter,
   recheckConflictsForFolders,
+  remapRenamedParents,
 } from "./previewState";
 import type { ScannedFileInspection } from "../types";
 
@@ -103,5 +104,30 @@ describe("unified previewState", () => {
     expect(rows.filter((r) => matchesUnifiedFilter(r, "ready", "")).length).toBe(
       1
     );
+  });
+});
+
+describe("remapRenamedParents", () => {
+  it("moves rows under renamed nested folders, deepest first", () => {
+    const row = inspectionToRow(
+      makeInspection({ path: "C:\\vid\\作品\\巻\\Video.mp4" })
+    );
+    const [out] = remapRenamedParents(
+      [row],
+      [
+        { old_path: "C:\\vid\\作品\\巻", new_path: "C:\\vid\\作品\\Volume" },
+        { old_path: "C:\\vid\\作品", new_path: "C:\\vid\\Work" },
+      ]
+    );
+    expect(out.path).toBe("C:\\vid\\Work\\Volume\\Video.mp4");
+    expect(out.folder).toBe("C:\\vid\\Work\\Volume");
+  });
+
+  it("does not touch sibling folders sharing a name prefix", () => {
+    const row = inspectionToRow(makeInspection({ path: "C:\\vid\\作品2\\a.mp4" }));
+    const [out] = remapRenamedParents([row], [
+      { old_path: "C:\\vid\\作品", new_path: "C:\\vid\\Work" },
+    ]);
+    expect(out).toBe(row);
   });
 });

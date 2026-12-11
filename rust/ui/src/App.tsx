@@ -15,6 +15,7 @@ import {
   computeFullPathLen,
   computeWorkspaceCounts,
   getDirname,
+  remapRenamedParents,
   getFolderKey,
   inspectionToRow,
   recheckConflictsForFolders,
@@ -471,8 +472,9 @@ export default function App() {
       }
 
       const byOld = new Map(res.results.map((r) => [r.old_path, r]));
+      const renamedInOrder = res.results.filter((r) => r.status === "renamed");
       setRows((prev) =>
-        prev.map((row) => {
+        remapRenamedParents(prev.map((row) => {
           const item = byOld.get(row.path);
           if (!item) return row;
           if (item.status === "renamed") {
@@ -500,7 +502,7 @@ export default function App() {
             status: "error",
             errorMessage: item.error ?? "Rename failed",
           };
-        })
+        }), renamedInOrder)
       );
 
       setStatusMessage(

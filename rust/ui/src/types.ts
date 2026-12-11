@@ -31,6 +31,7 @@ export interface AppConfig {
   request_timeout_s: number;
   file_extensions: string[];
   scan_subdirectories: boolean;
+  rename_folders: boolean;
   max_filename_chars: number;
   check_updates_on_startup: boolean;
   sanitization: SanitizationConfig;

@@ -119,6 +119,7 @@ pub struct AppConfig {
     pub request_timeout_s: u64,
     pub file_extensions: Vec<String>,
     pub scan_subdirectories: bool,
+    pub rename_folders: bool,
     pub max_filename_chars: usize,
     pub check_updates_on_startup: bool,
     pub sanitization: SanitizationConfig,
@@ -137,6 +138,7 @@ impl Default for AppConfig {
             request_timeout_s: 30,
             file_extensions: default_file_extensions(),
             scan_subdirectories: true,
+            rename_folders: true,
             max_filename_chars: 0,
             check_updates_on_startup: true,
             sanitization: SanitizationConfig::default(),
@@ -198,6 +200,9 @@ impl AppConfig {
         }
         if let Some(v) = map.get("scan_subdirectories").and_then(|v| v.as_bool()) {
             cfg.scan_subdirectories = v;
+        }
+        if let Some(v) = map.get("rename_folders").and_then(|v| v.as_bool()) {
+            cfg.rename_folders = v;
         }
         if let Some(v) = map
             .get("max_filename_chars")

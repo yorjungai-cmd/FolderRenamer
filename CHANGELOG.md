@@ -5,6 +5,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased]
+
+### Added
+- Folder names can be translated and renamed too (Settings → Filters → "Rename folder names too", on by default). A folder is renamed after everything inside it, and revert restores it first.
+
+---
+
 ## [0.2.14] — 2026-10-04
 
 ### Fixed

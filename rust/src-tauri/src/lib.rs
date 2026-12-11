@@ -251,10 +251,11 @@ async fn scan_paths_cmd(
     let path_bufs: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
     let exts = cfg.file_extensions;
     let subdirs = cfg.scan_subdirectories;
+    let folders = cfg.rename_folders;
 
     let found = tokio::task::spawn_blocking(move || {
         let mut out = Vec::new();
-        scan_paths(&path_bufs, &exts, subdirs, &token, |p| {
+        scan_paths(&path_bufs, &exts, subdirs, folders, &token, |p| {
             out.push(p.to_string_lossy().into_owned());
         });
         out
