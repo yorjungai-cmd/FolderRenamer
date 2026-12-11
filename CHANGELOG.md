@@ -7,8 +7,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+---
+
+## [0.2.15] — 2026-12-11
+
 ### Added
 - Folder names can be translated and renamed too (Settings → Filters → "Rename folder names too", on by default). A folder is renamed after everything inside it, and revert restores it first.
+
+### Changed
+- Names that collide after trimming or translation are numbered automatically (`_1`, `_2`, …) in original-name order instead of being flagged as conflicts.
 
 ---
 
