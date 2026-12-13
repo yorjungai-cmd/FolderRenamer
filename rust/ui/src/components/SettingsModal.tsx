@@ -53,6 +53,16 @@ const SAN_RULES: {
     label: "Collapse multiple spaces",
     desc: '"a  b" → "a b"',
   },
+  {
+    key: "strip_leading_symbols",
+    label: "Strip leading symbols",
+    desc: '". # @ $ [SSIS] title" → "SSIS title"',
+  },
+  {
+    key: "remove_foreign_symbols",
+    label: "Remove foreign symbols",
+    desc: '・ 【 】 ⦅ ⦆ 「 」 → space (anywhere)',
+  },
 ];
 
 const QUICK_FIX_RULES: { key: keyof QuickFixConfig; label: string }[] = [
@@ -72,6 +82,11 @@ const QUICK_FIX_RULES: { key: keyof QuickFixConfig; label: string }[] = [
     key: "remove_trailing_tags",
     label: "Remove trailing tags: (AI Generated), [Digital], (English), [MTL]",
   },
+  {
+    key: "fix_leading_symbols",
+    label: "Strip leading symbols: . , # @ $ [ ]",
+  },
+  { key: "fix_foreign_symbols", label: "Remove foreign symbols: ・ 【 】 ⦅ ⦆" },
 ];
 
 export function SettingsModal({

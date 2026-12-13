@@ -6,6 +6,7 @@ import { FilePlus, FolderPlus, Upload } from "lucide-react";
 import { api } from "./api";
 import { ActionFooter } from "./components/ActionFooter";
 import { ConfirmModal, type ModalDialogState } from "./components/ConfirmModal";
+import { FixOptionsBar } from "./components/FixOptionsBar";
 import { HistoryModal } from "./components/HistoryModal";
 import { SettingsModal } from "./components/SettingsModal";
 import { TopBar } from "./components/TopBar";
@@ -179,9 +180,12 @@ export default function App() {
         }
         if (insp) {
           const fresh = inspectionToRow(insp);
+          // Keep the user's tick unless a fix option made the row (un)fixable.
+          const wasFixable = row.newName !== row.originalName;
+          const isFixable = fresh.newName !== fresh.originalName;
           return {
             ...fresh,
-            checked: row.checked,
+            checked: wasFixable === isFixable ? row.checked : fresh.checked,
           };
         }
         return row;
@@ -428,6 +432,12 @@ export default function App() {
   const handleChangeLengthLimit = async (limit: LengthLimitOption) => {
     const updated = await api.setLengthLimit(limit);
     setConfig(updated);
+    await refreshInspectionsAndTranslations();
+  };
+
+  const handleFixOptionsChange = async (updated: AppConfig) => {
+    setConfig(updated);
+    await api.saveConfig(updated);
     await refreshInspectionsAndTranslations();
   };
 
@@ -788,6 +798,14 @@ export default function App() {
             </div>
           </div>
         ) : (
+          <>
+          {config && (
+            <FixOptionsBar
+              config={config}
+              disabled={isTranslating}
+              onChange={handleFixOptionsChange}
+            />
+          )}
           <UnifiedPreviewTable
             rows={rows}
             filter={filter}
@@ -799,6 +817,7 @@ export default function App() {
             onCommitEdit={handleCommitEdit}
             onRetryFile={handleRetryFile}
           />
+          </>
         )}
       </main>
 

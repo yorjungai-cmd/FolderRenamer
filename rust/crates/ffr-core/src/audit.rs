@@ -14,7 +14,7 @@ use crate::rename_engine::{
     safe_path_filename, WINDOWS_MAX_PATH,
 };
 use crate::sanitizer::{
-    has_emoji, is_reserved_windows_name, is_unreadable_char, protect_reserved_windows_name,
+    has_emoji, is_foreign_symbol, is_reserved_windows_name, is_unreadable_char, protect_reserved_windows_name,
     sanitize,
 };
 
@@ -268,6 +268,15 @@ pub fn filename_problems(filename: &str, options: &QuickFixConfig) -> Vec<String
     if options.remove_trailing_tags && trailing_tag_re().is_match(stem) {
         problems.push("Trailing metadata tag".to_string());
     }
+    if options.fix_leading_symbols
+        && stem.chars().next().is_some_and(|c| !c.is_alphanumeric())
+        && stem.chars().any(char::is_alphanumeric)
+    {
+        problems.push("Leading symbol".to_string());
+    }
+    if options.fix_foreign_symbols && stem.chars().any(is_foreign_symbol) {
+        problems.push("Foreign symbol".to_string());
+    }
     problems
 }
 
@@ -286,6 +295,8 @@ pub fn suggest_safe_filename(filename: &str, config: &AppConfig) -> String {
         normalize_fullwidth: options.fix_fullwidth,
         remove_control_chars: options.fix_unreadable_chars,
         collapse_spaces: options.fix_repeated_spaces,
+        strip_leading_symbols: options.fix_leading_symbols,
+        remove_foreign_symbols: options.fix_foreign_symbols,
         replacement_char: config.sanitization.replacement_char.clone(),
     };
 
@@ -358,6 +369,8 @@ fn clean_stem_for_quick_fix(raw_stem: &str, config: &AppConfig) -> String {
         normalize_fullwidth: options.fix_fullwidth,
         remove_control_chars: options.fix_unreadable_chars,
         collapse_spaces: options.fix_repeated_spaces,
+        strip_leading_symbols: options.fix_leading_symbols,
+        remove_foreign_symbols: options.fix_foreign_symbols,
         replacement_char: config.sanitization.replacement_char.clone(),
     };
     let mut stem = raw_stem.to_string();
@@ -869,6 +882,18 @@ mod tests {
         );
         assert!(filename_problems("comic [Digital].cbz", &enabled.quick_fix)
             .contains(&"Trailing metadata tag".to_string()));
+
+        // Leading/foreign symbol fixes are opt-in.
+        let plain = AppConfig::default();
+        assert_eq!(suggest_safe_filename("#【A】x・y.mp4", &plain), "#【A】x・y.mp4");
+        let mut sym = AppConfig::default();
+        sym.quick_fix.fix_leading_symbols = true;
+        sym.quick_fix.fix_foreign_symbols = true;
+        assert_eq!(suggest_safe_filename("#【A】x・y.mp4", &sym), "A x y.mp4");
+        assert_eq!(suggest_safe_filename("[SSIS-1] t.mp4", &sym), "SSIS-1 t.mp4");
+        let probs = filename_problems("#【A】x.mp4", &sym.quick_fix);
+        assert!(probs.contains(&"Leading symbol".to_string()));
+        assert!(probs.contains(&"Foreign symbol".to_string()));
 
         let mut no_spaces = AppConfig::default();
         no_spaces.quick_fix.fix_repeated_spaces = false;

@@ -5,6 +5,8 @@ export interface SanitizationConfig {
   normalize_fullwidth: boolean;
   remove_control_chars: boolean;
   collapse_spaces: boolean;
+  strip_leading_symbols: boolean;
+  remove_foreign_symbols: boolean;
   replacement_char: string;
 }
 
@@ -19,6 +21,8 @@ export interface QuickFixConfig {
   fix_fullwidth: boolean;
   fix_repeated_spaces: boolean;
   remove_trailing_tags: boolean;
+  fix_leading_symbols: boolean;
+  fix_foreign_symbols: boolean;
 }
 
 export interface AppConfig {

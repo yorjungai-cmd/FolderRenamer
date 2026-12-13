@@ -51,6 +51,26 @@ pub fn is_unreadable_char(ch: char) -> bool {
     )
 }
 
+/// Non-ASCII punctuation/symbol (・ 】 ⦅ ⦆ 「 」 ★ …); letters/digits of any script are kept.
+pub fn is_foreign_symbol(ch: char) -> bool {
+    use GeneralCategory::*;
+    !ch.is_ascii()
+        && matches!(
+            get_general_category(ch),
+            ConnectorPunctuation
+                | DashPunctuation
+                | OpenPunctuation
+                | ClosePunctuation
+                | InitialPunctuation
+                | FinalPunctuation
+                | OtherPunctuation
+                | MathSymbol
+                | CurrencySymbol
+                | ModifierSymbol
+                | OtherSymbol
+        )
+}
+
 pub fn is_emoji_grapheme(grapheme: &str) -> bool {
     if grapheme.is_empty() || grapheme.is_ascii() {
         return false;
@@ -118,6 +138,14 @@ pub fn sanitize(text: &str, cfg: &SanitizationConfig, protect_reserved: bool) ->
     if cfg.remove_control_chars {
         s = s.chars().filter(|&c| !is_unreadable_char(c)).collect();
     }
+    if cfg.remove_foreign_symbols && s.chars().any(is_foreign_symbol) {
+        // Symbol → space so "A・B" stays "A B", then tidy the gaps we made.
+        let spaced: String = s
+            .chars()
+            .map(|c| if is_foreign_symbol(c) { ' ' } else { c })
+            .collect();
+        s = whitespace_re().replace_all(spaced.trim(), " ").into_owned();
+    }
     if cfg.collapse_spaces {
         s = whitespace_re().replace_all(&s, " ").into_owned();
     }
@@ -125,6 +153,24 @@ pub fn sanitize(text: &str, cfg: &SanitizationConfig, protect_reserved: bool) ->
         s = s
             .trim_matches(|c| matches!(c, ' ' | '.' | '\t' | '\r' | '\n'))
             .to_string();
+    }
+    if cfg.strip_leading_symbols {
+        // Strip leading symbols/spaces (. , # @ $ [ …); never empty the stem.
+        let t = s.trim_start_matches(|c: char| !c.is_alphanumeric());
+        if !t.is_empty() {
+            let dropped_bracket = s[..s.len() - t.len()].contains('[');
+            let mut out = t.to_string();
+            // "[SSIS-123] title" → "SSIS-123 title": drop the matching `]`, keep the content.
+            if dropped_bracket {
+                if let Some(i) = out.find(']') {
+                    out.remove(i);
+                    if out[i..].chars().next().is_some_and(|c| !c.is_whitespace()) {
+                        out.insert(i, ' ');
+                    }
+                }
+            }
+            s = out.trim_end().to_string();
+        }
     }
     if protect_reserved && cfg.remove_illegal && is_reserved_windows_name(&s) {
         s = protect_reserved_windows_name(&s);
@@ -217,6 +263,37 @@ mod tests {
             sanitize("Title \u{030b} café ฮายาเสะ", &cfg, true),
             "Title café ฮายาเสะ"
         );
+    }
+
+    #[test]
+    fn strip_leading_symbols_and_brackets() {
+        let cfg = SanitizationConfig {
+            strip_leading_symbols: true,
+            ..cfg_default()
+        };
+        assert_eq!(sanitize("..#@$ title", &cfg, true), "title");
+        assert_eq!(sanitize(", 田中", &cfg, true), "田中");
+        assert_eq!(sanitize("#[SSIS-123] x", &cfg, true), "SSIS-123 x");
+        assert_eq!(sanitize("[SSIS-123]x [tag]", &cfg, true), "SSIS-123 x [tag]");
+        assert_eq!(sanitize("[abc]", &cfg, true), "abc");
+        assert_eq!(sanitize("123 #x", &cfg, true), "123 #x");
+        assert_eq!(sanitize("###", &cfg, true), "###");
+        // Off by default
+        assert_eq!(sanitize("#title", &cfg_default(), true), "#title");
+    }
+
+    #[test]
+    fn remove_foreign_symbols_keeps_letters_and_ascii() {
+        let cfg = SanitizationConfig {
+            remove_foreign_symbols: true,
+            ..cfg_default()
+        };
+        assert_eq!(sanitize("【SSIS-123】田中・美久", &cfg, true), "SSIS-123 田中 美久");
+        assert_eq!(sanitize("⦅title⦆ [x] #1", &cfg, true), "title [x] #1");
+        assert_eq!(sanitize("スーパー々", &cfg, true), "スーパー々");
+        assert_eq!(sanitize("ฮายาเสะ・ยูกะ", &cfg, true), "ฮายาเสะ ยูกะ");
+        // Off by default
+        assert_eq!(sanitize("A・B", &cfg_default(), true), "A・B");
     }
 
     #[test]

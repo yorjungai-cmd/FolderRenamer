@@ -58,6 +58,8 @@ pub struct SanitizationConfig {
     pub normalize_fullwidth: bool,
     pub remove_control_chars: bool,
     pub collapse_spaces: bool,
+    pub strip_leading_symbols: bool,
+    pub remove_foreign_symbols: bool,
     pub replacement_char: String,
 }
 
@@ -70,6 +72,8 @@ impl Default for SanitizationConfig {
             normalize_fullwidth: true,
             remove_control_chars: false,
             collapse_spaces: false,
+            strip_leading_symbols: false,
+            remove_foreign_symbols: false,
             replacement_char: String::new(),
         }
     }
@@ -88,6 +92,8 @@ pub struct QuickFixConfig {
     pub fix_fullwidth: bool,
     pub fix_repeated_spaces: bool,
     pub remove_trailing_tags: bool,
+    pub fix_leading_symbols: bool,
+    pub fix_foreign_symbols: bool,
 }
 
 impl Default for QuickFixConfig {
@@ -103,6 +109,8 @@ impl Default for QuickFixConfig {
             fix_fullwidth: true,
             fix_repeated_spaces: true,
             remove_trailing_tags: false,
+            fix_leading_symbols: false,
+            fix_foreign_symbols: false,
         }
     }
 }
@@ -277,6 +285,12 @@ fn parse_sanitization(map: &Map<String, Value>) -> SanitizationConfig {
     if let Some(v) = map.get("collapse_spaces").and_then(|v| v.as_bool()) {
         cfg.collapse_spaces = v;
     }
+    if let Some(v) = map.get("strip_leading_symbols").and_then(|v| v.as_bool()) {
+        cfg.strip_leading_symbols = v;
+    }
+    if let Some(v) = map.get("remove_foreign_symbols").and_then(|v| v.as_bool()) {
+        cfg.remove_foreign_symbols = v;
+    }
     if let Some(v) = get_string(map, "replacement_char") {
         cfg.replacement_char = v;
     }
@@ -314,6 +328,12 @@ fn parse_quick_fix(map: &Map<String, Value>) -> QuickFixConfig {
     }
     if let Some(v) = map.get("remove_trailing_tags").and_then(|v| v.as_bool()) {
         cfg.remove_trailing_tags = v;
+    }
+    if let Some(v) = map.get("fix_leading_symbols").and_then(|v| v.as_bool()) {
+        cfg.fix_leading_symbols = v;
+    }
+    if let Some(v) = map.get("fix_foreign_symbols").and_then(|v| v.as_bool()) {
+        cfg.fix_foreign_symbols = v;
     }
     cfg
 }
