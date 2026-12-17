@@ -503,6 +503,17 @@ export default function App() {
         }), renamedInOrder)
       );
 
+      // Remove-words / prefix / suffix are one-session tools: empty them once a batch is renamed.
+      if (res.renamed_count > 0) {
+        const cfg = await api.getConfig();
+        const cleared = {
+          ...cfg,
+          quick_fix: { ...cfg.quick_fix, remove_words: [], add_prefix: "", add_suffix: "" },
+        };
+        await api.saveConfig(cleared);
+        setConfig(cleared);
+      }
+
       setStatusMessage(
         `Renamed ${res.renamed_count} files${res.failed_count > 0 ? ` · ${res.failed_count} failed` : ""}`
       );

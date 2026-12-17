@@ -98,6 +98,7 @@ pub struct QuickFixConfig {
     pub fix_foreign_symbols: bool,
     pub fix_ad_phrases: bool,
     /// User words/characters removed from every name (literal, case-insensitive).
+    /// This and the prefix/suffix live only while the app runs: never saved to disk.
     pub remove_words: Vec<String>,
     /// Text added before / after every file stem (folders are left alone).
     pub add_prefix: String,
@@ -253,6 +254,9 @@ impl AppConfig {
         payload.config_version = CONFIG_VERSION;
         payload.deepl_key = protect_secret(&self.deepl_key);
         payload.openrouter_key = protect_secret(&self.openrouter_key);
+        payload.quick_fix.remove_words.clear();
+        payload.quick_fix.add_prefix.clear();
+        payload.quick_fix.add_suffix.clear();
 
         let serialized = serde_json::to_string_pretty(&payload)?;
         let tmp_name = format!(
@@ -347,15 +351,6 @@ fn parse_quick_fix(map: &Map<String, Value>) -> QuickFixConfig {
     }
     if let Some(v) = map.get("fix_ad_phrases").and_then(|v| v.as_bool()) {
         cfg.fix_ad_phrases = v;
-    }
-    if let Some(v) = map.get("remove_words").and_then(|v| v.as_array()) {
-        cfg.remove_words = v.iter().filter_map(|w| w.as_str().map(str::to_string)).collect();
-    }
-    if let Some(v) = get_string(map, "add_prefix") {
-        cfg.add_prefix = v;
-    }
-    if let Some(v) = get_string(map, "add_suffix") {
-        cfg.add_suffix = v;
     }
     cfg
 }
@@ -530,6 +525,25 @@ mod tests {
         assert_eq!(loaded.deepl_key, "test-key");
         assert!(loaded.quick_fix.remove_trailing_tags);
         assert!(!loaded.quick_fix.fix_emoji);
+    }
+
+    #[test]
+    fn one_session_options_are_never_saved_or_loaded() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        let mut cfg = AppConfig::default();
+        cfg.quick_fix.remove_words = vec!["[SAMPLE]".into()];
+        cfg.quick_fix.add_prefix = "Taxi_".into();
+        cfg.quick_fix.add_suffix = "_EN".into();
+        cfg.save_to(&path).unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("Taxi_") && !text.contains("SAMPLE") && !text.contains("_EN"));
+
+        // Values left in an older config file are ignored too.
+        fs::write(&path, r#"{"quick_fix": {"add_prefix": "Old_", "remove_words": ["x"]}}"#).unwrap();
+        let loaded = AppConfig::load_from(&path);
+        assert!(loaded.quick_fix.add_prefix.is_empty());
+        assert!(loaded.quick_fix.remove_words.is_empty());
     }
 
     #[test]

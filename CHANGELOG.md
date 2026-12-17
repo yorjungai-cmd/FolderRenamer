@@ -9,6 +9,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [0.2.19] — 2026-12-17
+
+### Fixed
+- Scanning a whole drive (`C:\`, `D:\` …) no longer lists the drive itself as a folder with problems; only what is inside it is scanned.
+- "Remove words/characters", "Add prefix" and "Add suffix" no longer come back after restarting the app; they are also emptied after each rename session.
+- Hidden and system files and folders (e.g. `desktop.ini`, `System Volume Information`) and recycle bins (`$RECYCLE.BIN`) are skipped, including everything inside them. Names that merely start with a dot are still scanned.
+
+---
+
 ## [0.2.18] — 2026-12-17
 
 ### Added

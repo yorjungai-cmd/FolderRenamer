@@ -13,6 +13,30 @@ fn has_matching_extension(path: &Path, exts: &HashSet<String>) -> bool {
         .unwrap_or(false)
 }
 
+/// Hidden or system entries (desktop.ini, thumbs caches …) and recycle bins are never
+/// scanned, nor anything inside them. Dot-names are kept: "Leading dot" can fix those.
+fn is_skipped(path: &Path) -> bool {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    if matches!(
+        name.as_str(),
+        "$recycle.bin" | "recycler" | "recycled" | "system volume information"
+    ) {
+        return true;
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const HIDDEN_OR_SYSTEM: u32 = 0x2 | 0x4;
+        if let Ok(meta) = fs::symlink_metadata(path) {
+            return meta.file_attributes() & HIDDEN_OR_SYSTEM != 0;
+        }
+    }
+    false
+}
+
 pub fn scan_paths<F>(
     paths: &[PathBuf],
     extensions: &[String],
@@ -37,12 +61,17 @@ where
                 count += 1;
             }
         } else if path.is_dir() {
-            if include_folders {
+            // A drive root (C:\, D:\) has no name to rename: scan inside it only.
+            if include_folders && path.parent().is_some() {
                 on_file(abs_path(path));
                 count += 1;
             }
             if scan_subdirs {
-                for entry in WalkDir::new(path).min_depth(1).into_iter().flatten() {
+                for entry in WalkDir::new(path)
+                    .min_depth(1)
+                    .into_iter()
+                    .filter_entry(|e| e.depth() == 0 || !is_skipped(e.path()))
+                    .flatten() {
                     if cancel.is_cancelled() {
                         break;
                     }
@@ -66,6 +95,9 @@ where
                         break;
                     }
                     let full = entry.path();
+                    if is_skipped(&full) {
+                        continue;
+                    }
                     if include_folders && full.is_dir() {
                         on_file(abs_path(&full));
                         count += 1;
@@ -88,6 +120,44 @@ where
 mod tests {
     use super::*;
     use tempfile::tempdir;
+
+    #[cfg(windows)]
+    #[test]
+    fn skips_drive_root_hidden_system_and_recycle_bin() {
+        let cancel = CancellationToken::new();
+        // The drive itself is never queued as a folder to rename.
+        let mut found = Vec::new();
+        scan_paths(&[PathBuf::from("C:\\")], &[], false, true, &cancel, |p| found.push(p));
+        assert!(!found.iter().any(|p| p.parent().is_none()), "{found:?}");
+        assert!(!found.iter().any(|p| p.ends_with("$Recycle.Bin")));
+
+        let dir = tempdir().unwrap();
+        let shown = dir.path().join("shown.mp4");
+        let hidden = dir.path().join("hidden.mp4");
+        let bin = dir.path().join("$RECYCLE.BIN");
+        let dotted = dir.path().join(".dotted.mp4");
+        fs::write(&shown, "x").unwrap();
+        fs::write(&hidden, "x").unwrap();
+        fs::write(&dotted, "x").unwrap();
+        fs::create_dir(&bin).unwrap();
+        fs::write(bin.join("deleted.mp4"), "x").unwrap();
+        let status = std::process::Command::new("attrib").arg("+h").arg(&hidden).status().unwrap();
+        assert!(status.success());
+
+        for recursive in [true, false] {
+            let mut found = Vec::new();
+            scan_paths(
+                &[dir.path().to_path_buf()],
+                &[".mp4".to_string()],
+                recursive,
+                false,
+                &cancel,
+                |p| found.push(p),
+            );
+            found.sort();
+            assert_eq!(found, vec![abs_path(&dotted), abs_path(&shown)], "recursive={recursive}");
+        }
+    }
 
     #[test]
     fn non_recursive_skips_matching_subdirs() {
