@@ -10,11 +10,11 @@ use unicode_normalization::UnicodeNormalization;
 use crate::config::{AppConfig, QuickFixConfig, SanitizationConfig};
 use crate::parser::detect_cjk_scripts;
 use crate::rename_engine::{
-    abs_path, full_path_exceeds_windows_limit, norm_path, safe_filename_length,
-    safe_path_filename, WINDOWS_MAX_PATH,
+    abs_path, effective_max_stem_chars, full_path_exceeds_windows_limit, norm_path,
+    safe_filename_length, WINDOWS_MAX_PATH,
 };
 use crate::sanitizer::{
-    has_emoji, is_foreign_symbol, is_reserved_windows_name, is_unreadable_char, protect_reserved_windows_name,
+    has_ad_phrase, has_emoji, is_foreign_symbol, is_reserved_windows_name, is_unreadable_char, protect_reserved_windows_name,
     sanitize,
 };
 
@@ -277,7 +277,71 @@ pub fn filename_problems(filename: &str, options: &QuickFixConfig) -> Vec<String
     if options.fix_foreign_symbols && stem.chars().any(is_foreign_symbol) {
         problems.push("Foreign symbol".to_string());
     }
+    if options.fix_ad_phrases && has_ad_phrase(&stem.nfkc().collect::<String>()) {
+        problems.push("Advertising phrase".to_string());
+    }
+    if remove_custom_words(stem, &options.remove_words) != stem {
+        problems.push("Custom word".to_string());
+    }
     problems
+}
+
+/// Strip every user word (literal, case-insensitive), then tidy the gaps; never empties the stem.
+pub fn remove_custom_words(stem: &str, words: &[String]) -> String {
+    let alts: Vec<String> = words
+        .iter()
+        .filter(|w| !w.is_empty())
+        .map(|w| regex::escape(w))
+        .collect();
+    if alts.is_empty() {
+        return stem.to_string();
+    }
+    // ponytail: regex rebuilt per call; cache it if word lists ever get huge.
+    let re = Regex::new(&format!("(?i){}", alts.join("|"))).expect("escaped words form a valid regex");
+    if !re.is_match(stem) {
+        return stem.to_string();
+    }
+    let removed = re.replace_all(stem, "");
+    let tidy = repeated_spaces_re().replace_all(&removed, " ");
+    let out = tidy.trim_matches(|c: char| c.is_whitespace() || matches!(c, '_' | '-'));
+    if out.is_empty() {
+        stem.to_string()
+    } else {
+        out.to_string()
+    }
+}
+
+/// The prefix/suffix still to add to `stem`: illegal chars dropped; none for folders or when
+/// already present (so re-running never stacks "Taxi_Taxi_").
+fn affixes_for(path: &Path, stem: &str, options: &QuickFixConfig) -> (String, String) {
+    if path.is_dir() {
+        return (String::new(), String::new());
+    }
+    let clean = |s: &str| illegal_re().replace_all(s, "").into_owned();
+    let (pre, suf) = (clean(&options.add_prefix), clean(&options.add_suffix));
+    let lower = stem.to_lowercase();
+    (
+        if lower.starts_with(&pre.to_lowercase()) { String::new() } else { pre },
+        if lower.ends_with(&suf.to_lowercase()) { String::new() } else { suf },
+    )
+}
+
+/// `prefix + core + suffix + ext`, trimming only the core so the whole name meets the user
+/// length limit, the 255-byte NTFS limit and the 260-char path limit.
+pub fn fit_affixed_filename(
+    parent_dir: &Path,
+    prefix: &str,
+    core: &str,
+    suffix: &str,
+    ext: &str,
+    max_filename_chars: usize,
+) -> String {
+    // Prefix/suffix are budgeted like extension characters, so the core absorbs all trimming.
+    let reserved = format!("{prefix}{suffix}{ext}");
+    let cap = effective_max_stem_chars(parent_dir, &reserved, max_filename_chars);
+    let trimmed = safe_filename_length(core, &reserved, MAX_CHARS, cap);
+    let core = if trimmed.is_empty() && !core.is_empty() { "file" } else { &trimmed };
+    format!("{prefix}{core}{suffix}{ext}")
 }
 
 pub fn suggest_safe_filename(filename: &str, config: &AppConfig) -> String {
@@ -297,6 +361,7 @@ pub fn suggest_safe_filename(filename: &str, config: &AppConfig) -> String {
         collapse_spaces: options.fix_repeated_spaces,
         strip_leading_symbols: options.fix_leading_symbols,
         remove_foreign_symbols: options.fix_foreign_symbols,
+        remove_ad_phrases: options.fix_ad_phrases,
         replacement_char: config.sanitization.replacement_char.clone(),
     };
 
@@ -371,9 +436,10 @@ fn clean_stem_for_quick_fix(raw_stem: &str, config: &AppConfig) -> String {
         collapse_spaces: options.fix_repeated_spaces,
         strip_leading_symbols: options.fix_leading_symbols,
         remove_foreign_symbols: options.fix_foreign_symbols,
+        remove_ad_phrases: options.fix_ad_phrases,
         replacement_char: config.sanitization.replacement_char.clone(),
     };
-    let mut stem = raw_stem.to_string();
+    let mut stem = remove_custom_words(raw_stem, &options.remove_words);
     if options.remove_trailing_tags {
         while trailing_tag_re().is_match(&stem) {
             stem = trailing_tag_re().replace(&stem, "").into_owned();
@@ -415,7 +481,7 @@ pub fn apply_post_translation_safety(
     effective_san.remove_illegal = true;
     effective_san.strip_dots_spaces = true;
 
-    let mut stem = raw_translated_stem.to_string();
+    let mut stem = remove_custom_words(raw_translated_stem, &config.quick_fix.remove_words);
     if config.quick_fix.remove_trailing_tags {
         while trailing_tag_re().is_match(&stem) {
             stem = trailing_tag_re().replace(&stem, "").into_owned();
@@ -432,7 +498,9 @@ pub fn apply_post_translation_safety(
     }
 
     let parent_dir = file_path.parent().unwrap_or_else(|| Path::new(""));
-    let safe_name = safe_path_filename(parent_dir, &stem, ext, config.max_filename_chars);
+    let (prefix, suffix) = affixes_for(file_path, &stem, &config.quick_fix);
+    let safe_name =
+        fit_affixed_filename(parent_dir, &prefix, &stem, &suffix, ext, config.max_filename_chars);
     let fixed_abs = abs_path(&parent_dir.join(&safe_name));
     let fixed_full_path_len = fixed_abs.to_string_lossy().chars().count();
     let path_still_too_long = fixed_full_path_len >= WINDOWS_MAX_PATH;
@@ -500,12 +568,28 @@ pub fn inspect_files(paths: &[String], config: &AppConfig) -> Vec<ScannedFileIns
         }
 
         let cleaned_stem = clean_stem_for_quick_fix(raw_stem, config);
-        let fixed_name = if config.quick_fix.fix_long_names || exceeds_toggle || exceeds_path || exceeds_ntfs {
-            safe_path_filename(parent_dir, &cleaned_stem, ext, config.max_filename_chars)
+        let (prefix, suffix) = affixes_for(source, &cleaned_stem, &config.quick_fix);
+        let has_affix = !prefix.is_empty() || !suffix.is_empty();
+        if has_affix {
+            issues.push("Add prefix/suffix".to_string());
+        }
+        let fixed_name = if config.quick_fix.fix_long_names || exceeds_toggle || exceeds_path || exceeds_ntfs || has_affix {
+            // Same length rules as before, now counted on the name *with* prefix/suffix.
+            fit_affixed_filename(parent_dir, &prefix, &cleaned_stem, &suffix, ext, config.max_filename_chars)
         } else {
             let trimmed = safe_filename_length(&cleaned_stem, ext, MAX_CHARS, 0);
             format!("{trimmed}{ext}")
         };
+        let fixed_chars = fixed_name.chars().count();
+        if has_affix && config.max_filename_chars > 0 && fixed_chars >= config.max_filename_chars {
+            issues.push(format!("Prefix/suffix too long for {} chars", config.max_filename_chars));
+        } else if has_affix
+            && !exceeds_toggle
+            && prefix.chars().count() + cleaned_stem.chars().count() + suffix.chars().count() + ext.chars().count()
+                != fixed_chars
+        {
+            issues.push("Trimmed to fit prefix/suffix".to_string());
+        }
 
         if fixed_name != original && issues.is_empty() {
             issues.push("Needs safer characters".to_string());
@@ -895,6 +979,15 @@ mod tests {
         assert!(probs.contains(&"Leading symbol".to_string()));
         assert!(probs.contains(&"Foreign symbol".to_string()));
 
+        // Advert phrases are removed by default.
+        let ads = AppConfig::default();
+        assert_eq!(
+            suggest_safe_filename("Movie Exclusive Sale Limited Quantity 50% OFF.mp4", &ads),
+            "Movie.mp4"
+        );
+        assert!(filename_problems("Movie Exclusive Sale Limited Quantity 99% OFF.mp4", &ads.quick_fix)
+            .contains(&"Advertising phrase".to_string()));
+
         let mut no_spaces = AppConfig::default();
         no_spaces.quick_fix.fix_repeated_spaces = false;
         assert!(audit_paths(&["bad  name.cbz".to_string()], &no_spaces).is_empty());
@@ -1054,6 +1147,50 @@ mod tests {
 
         assert!(!inspected[2].has_problems);
         assert!(!inspected[2].has_cjk);
+    }
+
+    #[test]
+    fn custom_word_removal_and_prefix_suffix_respect_length_limit() {
+        let dir = tempdir().unwrap();
+        let sub = dir.path().join("sub");
+        fs::create_dir_all(&sub).unwrap();
+        let short = dir.path().join("[SAMPLE] Night Drive sample.mp4");
+        let long = dir.path().join(format!("{}.mp4", "x".repeat(40)));
+        let done = dir.path().join("Taxi_Done.mp4");
+        for f in [&short, &long, &done] {
+            fs::write(f, "x").unwrap();
+        }
+        let mut cfg = AppConfig {
+            max_filename_chars: 30,
+            ..Default::default()
+        };
+        cfg.quick_fix.remove_words = vec!["[sample]".into(), "Sample".into()];
+        cfg.quick_fix.add_prefix = "Taxi:_".into(); // illegal ':' is dropped
+        let paths: Vec<String> = [&short, &long, &done, &sub]
+            .iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect();
+        let got = inspect_files(&paths, &cfg);
+
+        // Words removed case-insensitively, gaps tidied, prefix added.
+        assert_eq!(got[0].fixed_name, "Taxi_Night Drive.mp4");
+        assert!(got[0].issues.contains(&"Custom word".to_string()));
+        // Prefix kept whole; the core is trimmed so the total stays under the limit.
+        assert!(got[1].fixed_name.starts_with("Taxi_xxx"));
+        assert!(got[1].fixed_len < 30, "{}", got[1].fixed_name);
+        // Already prefixed (any case) and folders are left alone.
+        assert_eq!(got[2].fixed_name, "Taxi_Done.mp4");
+        assert_eq!(got[3].fixed_name, "sub");
+
+        // Suffix and translated path go through the same rules.
+        cfg.quick_fix.add_prefix.clear();
+        cfg.quick_fix.add_suffix = "_END".into();
+        let safe = apply_post_translation_safety(&long, &"y".repeat(60), &cfg).unwrap();
+        assert!(safe.safe_name.ends_with("_END.mp4"));
+        assert!(safe.safe_name.chars().count() < 30, "{}", safe.safe_name);
+
+        // Removing everything keeps the original instead of an empty name.
+        assert_eq!(remove_custom_words("Sample", &["sample".into()]), "Sample");
     }
 
     #[test]

@@ -60,6 +60,7 @@ pub struct SanitizationConfig {
     pub collapse_spaces: bool,
     pub strip_leading_symbols: bool,
     pub remove_foreign_symbols: bool,
+    pub remove_ad_phrases: bool,
     pub replacement_char: String,
 }
 
@@ -74,6 +75,7 @@ impl Default for SanitizationConfig {
             collapse_spaces: false,
             strip_leading_symbols: false,
             remove_foreign_symbols: false,
+            remove_ad_phrases: true,
             replacement_char: String::new(),
         }
     }
@@ -94,6 +96,12 @@ pub struct QuickFixConfig {
     pub remove_trailing_tags: bool,
     pub fix_leading_symbols: bool,
     pub fix_foreign_symbols: bool,
+    pub fix_ad_phrases: bool,
+    /// User words/characters removed from every name (literal, case-insensitive).
+    pub remove_words: Vec<String>,
+    /// Text added before / after every file stem (folders are left alone).
+    pub add_prefix: String,
+    pub add_suffix: String,
 }
 
 impl Default for QuickFixConfig {
@@ -111,6 +119,10 @@ impl Default for QuickFixConfig {
             remove_trailing_tags: false,
             fix_leading_symbols: false,
             fix_foreign_symbols: false,
+            fix_ad_phrases: true,
+            remove_words: Vec::new(),
+            add_prefix: String::new(),
+            add_suffix: String::new(),
         }
     }
 }
@@ -291,6 +303,9 @@ fn parse_sanitization(map: &Map<String, Value>) -> SanitizationConfig {
     if let Some(v) = map.get("remove_foreign_symbols").and_then(|v| v.as_bool()) {
         cfg.remove_foreign_symbols = v;
     }
+    if let Some(v) = map.get("remove_ad_phrases").and_then(|v| v.as_bool()) {
+        cfg.remove_ad_phrases = v;
+    }
     if let Some(v) = get_string(map, "replacement_char") {
         cfg.replacement_char = v;
     }
@@ -334,6 +349,18 @@ fn parse_quick_fix(map: &Map<String, Value>) -> QuickFixConfig {
     }
     if let Some(v) = map.get("fix_foreign_symbols").and_then(|v| v.as_bool()) {
         cfg.fix_foreign_symbols = v;
+    }
+    if let Some(v) = map.get("fix_ad_phrases").and_then(|v| v.as_bool()) {
+        cfg.fix_ad_phrases = v;
+    }
+    if let Some(v) = map.get("remove_words").and_then(|v| v.as_array()) {
+        cfg.remove_words = v.iter().filter_map(|w| w.as_str().map(str::to_string)).collect();
+    }
+    if let Some(v) = get_string(map, "add_prefix") {
+        cfg.add_prefix = v;
+    }
+    if let Some(v) = get_string(map, "add_suffix") {
+        cfg.add_suffix = v;
     }
     cfg
 }

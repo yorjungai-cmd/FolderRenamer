@@ -7,6 +7,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- Batch remove custom words/characters (comma-separated, case-insensitive) and batch add a prefix and/or suffix to every file name, from the fix options bar. Names with the added text still respect the length limit: only the core name is trimmed. Folders and names that already carry the prefix/suffix are left alone.
+- Advertising phrases ("Exclusive Sale Limited Quantity 50% OFF", "Half price for first-time users only") are removed by default.
+
 ---
 
 ## [0.2.15] — 2026-12-11

@@ -25,6 +25,47 @@ fn whitespace_re() -> &'static Regex {
     RE.get_or_init(|| Regex::new(r"\s+").expect("valid whitespace regex"))
 }
 
+/// Shop/advert banners glued into names. Each entry is one phrase; words may be joined by
+/// spaces, `_`, `.` or `-`. Add new ad phrases here.
+const AD_PHRASES: &[&str] = &[
+    // "Exclusive Sale Limited Quantity 50% OFF" with any short discount token ("70%",
+    // "$10", "５０％") before OFF, or no discount at all.
+    r"Exclusive{S}Sale{S}Limited{S}Quantity(?:(?:{S}?[^\s\[\](){}【】「」]{1,12}?){1,3}?{S}?OFF)?",
+    // "Half price for first-time users only", "Half price".
+    r"Half{S}price(?:{S}for{S}(?:the{S})?first{S}?time{S}(?:users?|buyers?|customers?)(?:{S}only)?)?",
+];
+
+fn ad_phrase_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        let body = AD_PHRASES.join("|").replace("{S}", r"(?:[\s_.\-]+)");
+        // Word-ish edges that still match when glued with `_` ("Pack_Half_price_x").
+        let pattern = format!(
+            r"(?i)[\[(【「]?[ _.\-]*(?:^|\b|_)(?:{body})(?:$|\b|_)[ _.\-]*[\])】」]?"
+        );
+        Regex::new(&pattern).expect("valid ad phrase regex")
+    })
+}
+
+pub fn has_ad_phrase(text: &str) -> bool {
+    ad_phrase_re().is_match(text)
+}
+
+/// Remove advert phrases and tidy the separators they leave behind; never empties the text.
+pub fn strip_ad_phrases(text: &str) -> String {
+    if !has_ad_phrase(text) {
+        return text.to_string();
+    }
+    let removed = ad_phrase_re().replace_all(text, " ");
+    let tidy = whitespace_re().replace_all(&removed, " ");
+    let out = tidy.trim_matches(|c: char| c.is_whitespace() || matches!(c, '-' | '_' | '|' | '~' | '+' | ','));
+    if out.is_empty() {
+        text.to_string()
+    } else {
+        out.to_string()
+    }
+}
+
 pub fn is_reserved_windows_name(stem: &str) -> bool {
     let trimmed = stem.trim_matches(|c| c == ' ' || c == '.');
     reserved_re().is_match(trimmed)
@@ -124,6 +165,9 @@ pub fn sanitize(text: &str, cfg: &SanitizationConfig, protect_reserved: bool) ->
         text.to_string()
     };
 
+    if cfg.remove_ad_phrases {
+        s = strip_ad_phrases(&s);
+    }
     if cfg.remove_emoji {
         s = replace_emoji(&s, &cfg.replacement_char);
     }
@@ -262,6 +306,54 @@ mod tests {
         assert_eq!(
             sanitize("Title \u{030b} café ฮายาเสะ", &cfg, true),
             "Title café ฮายาเสะ"
+        );
+    }
+
+    #[test]
+    fn remove_ad_phrases_any_discount() {
+        let cfg = cfg_default();
+        assert!(cfg.remove_ad_phrases, "on by default");
+        assert_eq!(
+            sanitize("Title Exclusive Sale Limited Quantity 50% OFF", &cfg, true),
+            "Title"
+        );
+        assert_eq!(
+            sanitize("Exclusive Sale Limited Quantity 70%OFF - My Video", &cfg, true),
+            "My Video"
+        );
+        assert_eq!(
+            sanitize("A [Exclusive Sale Limited Quantity $10 OFF] B", &cfg, true),
+            "A B"
+        );
+        assert_eq!(
+            sanitize("【exclusive sale limited quantity ５０％ ＯＦＦ】田中", &cfg, true),
+            "田中"
+        );
+        assert_eq!(
+            sanitize("Pack Exclusive_Sale_Limited_Quantity_30_percent_OFF (Digital)", &cfg, true),
+            "Pack (Digital)"
+        );
+        assert_eq!(sanitize("X Exclusive Sale Limited Quantity", &cfg, true), "X");
+        assert_eq!(
+            sanitize("Comic Vol 2 Half price for first-time users only", &cfg, true),
+            "Comic Vol 2"
+        );
+        assert_eq!(sanitize("(Half Price) Comic", &cfg, true), "Comic");
+        assert_eq!(sanitize("Book_Half-price_for_first_time_users", &cfg, true), "Book");
+        assert_eq!(sanitize("Halfprice Pricey", &cfg, true), "Halfprice Pricey");
+        // Unrelated words and the phrase alone are left alone.
+        assert_eq!(sanitize("Exclusive Interview 50% OFF", &cfg, true), "Exclusive Interview 50% OFF");
+        assert_eq!(
+            sanitize("Exclusive Sale Limited Quantity 50% OFF", &cfg, true),
+            "Exclusive Sale Limited Quantity 50% OFF"
+        );
+        let off = SanitizationConfig {
+            remove_ad_phrases: false,
+            ..cfg_default()
+        };
+        assert_eq!(
+            sanitize("T Exclusive Sale Limited Quantity 50% OFF", &off, true),
+            "T Exclusive Sale Limited Quantity 50% OFF"
         );
     }
 

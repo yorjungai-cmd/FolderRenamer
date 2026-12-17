@@ -7,6 +7,7 @@ export interface SanitizationConfig {
   collapse_spaces: boolean;
   strip_leading_symbols: boolean;
   remove_foreign_symbols: boolean;
+  remove_ad_phrases: boolean;
   replacement_char: string;
 }
 
@@ -23,6 +24,10 @@ export interface QuickFixConfig {
   remove_trailing_tags: boolean;
   fix_leading_symbols: boolean;
   fix_foreign_symbols: boolean;
+  fix_ad_phrases: boolean;
+  remove_words: string[];
+  add_prefix: string;
+  add_suffix: string;
 }
 
 export interface AppConfig {

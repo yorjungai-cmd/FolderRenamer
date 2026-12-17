@@ -59,13 +59,20 @@ const SAN_RULES: {
     desc: '". # @ $ [SSIS] title" → "SSIS title"',
   },
   {
+    key: "remove_ad_phrases",
+    label: "Remove advertising phrases",
+    desc: '"Exclusive Sale Limited Quantity 50% OFF", "Half price for first-time users only"',
+  },
+  {
     key: "remove_foreign_symbols",
     label: "Remove foreign symbols",
     desc: '・ 【 】 ⦅ ⦆ 「 」 → space (anywhere)',
   },
 ];
 
-const QUICK_FIX_RULES: { key: keyof QuickFixConfig; label: string }[] = [
+type QuickFixToggle = { [K in keyof QuickFixConfig]: QuickFixConfig[K] extends boolean ? K : never }[keyof QuickFixConfig];
+
+const QUICK_FIX_RULES: { key: QuickFixToggle; label: string }[] = [
   { key: "fix_long_names", label: "Trim long filenames" },
   { key: "fix_trailing_dots_spaces", label: "Remove trailing spaces/dots" },
   { key: "fix_hidden_leading_dot", label: "Remove hidden-style leading dot" },
@@ -87,6 +94,10 @@ const QUICK_FIX_RULES: { key: keyof QuickFixConfig; label: string }[] = [
     label: "Strip leading symbols: . , # @ $ [ ]",
   },
   { key: "fix_foreign_symbols", label: "Remove foreign symbols: ・ 【 】 ⦅ ⦆" },
+  {
+    key: "fix_ad_phrases",
+    label: "Remove ad phrases: Exclusive Sale Limited Quantity XXX OFF, Half price…",
+  },
 ];
 
 export function SettingsModal({
