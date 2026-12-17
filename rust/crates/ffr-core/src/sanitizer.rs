@@ -216,6 +216,12 @@ pub fn sanitize(text: &str, cfg: &SanitizationConfig, protect_reserved: bool) ->
             s = out.trim_end().to_string();
         }
     }
+    // Removals leave gaps ("A 🔥 B" → "A  B"): squeeze them even when collapse_spaces is off.
+    if s != text {
+        while s.contains("  ") {
+            s = s.replace("  ", " ");
+        }
+    }
     if protect_reserved && cfg.remove_illegal && is_reserved_windows_name(&s) {
         s = protect_reserved_windows_name(&s);
     }
@@ -307,6 +313,15 @@ mod tests {
             sanitize("Title \u{030b} café ฮายาเสะ", &cfg, true),
             "Title café ฮายาเสะ"
         );
+    }
+
+    #[test]
+    fn removals_never_leave_double_spaces() {
+        let cfg = cfg_default();
+        assert!(!cfg.collapse_spaces, "even with the collapse option off");
+        assert_eq!(sanitize("A 🔥 B", &cfg, true), "A B");
+        assert_eq!(sanitize("A : B", &cfg, true), "A B");
+        assert_eq!(sanitize("Clean  name", &cfg, true), "Clean  name", "untouched names keep their spaces");
     }
 
     #[test]

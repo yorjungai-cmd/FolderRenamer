@@ -1023,7 +1023,7 @@ dependencies = [
 
 [[package]]
 name = "ffr-api"
-version = "0.2.16"
+version = "0.2.18"
 dependencies = [
  "async-trait",
  "ffr-core",
@@ -1041,7 +1041,7 @@ dependencies = [
 
 [[package]]
 name = "ffr-cli"
-version = "0.2.16"
+version = "0.2.18"
 dependencies = [
  "ffr-core",
  "ffr-engine",
@@ -1051,7 +1051,7 @@ dependencies = [
 
 [[package]]
 name = "ffr-core"
-version = "0.2.16"
+version = "0.2.18"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -1071,7 +1071,7 @@ dependencies = [
 
 [[package]]
 name = "ffr-engine"
-version = "0.2.16"
+version = "0.2.18"
 dependencies = [
  "async-trait",
  "chrono",
@@ -1086,7 +1086,7 @@ dependencies = [
 
 [[package]]
 name = "ffr-tauri"
-version = "0.2.16"
+version = "0.2.18"
 dependencies = [
  "chrono",
  "ffr-api",

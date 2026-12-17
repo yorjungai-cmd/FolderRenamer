@@ -16,7 +16,7 @@ const DEFAULT_SAMPLES = [
   "title：special／file.mp4",
 ];
 
-type TabKey = "api" | "sanitization" | "filters" | "app";
+type TabKey = "api" | "sanitization" | "filters";
 
 const SAN_RULES: {
   key: keyof Omit<SanitizationConfig, "replacement_char">;
@@ -294,7 +294,6 @@ export function SettingsModal({
                 ["api", "API"],
                 ["sanitization", "Sanitization"],
                 ["filters", "File Filters"],
-                ["app", "App"],
               ] as [TabKey, string][]
             ).map(([key, label]) => (
               <button
@@ -757,27 +756,6 @@ export function SettingsModal({
             </div>
           )}
 
-          {tab === "app" && (
-            <div className="space-y-2">
-              <label className="inline-flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={draft.check_updates_on_startup}
-                  onChange={(e) =>
-                    setDraft((p) => ({
-                      ...p,
-                      check_updates_on_startup: e.target.checked,
-                    }))
-                  }
-                  className="accent-[#6366f1]"
-                />
-                <span>Check for updates when the app starts</span>
-              </label>
-              <p className="text-[#6b7280] text-[12px]">
-                Manual update checks are always available from the main toolbar.
-              </p>
-            </div>
-          )}
         </div>
 
         {/* Footer */}

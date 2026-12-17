@@ -63,7 +63,7 @@ export function ActionFooter({
                 />
               </div>
               <span className="text-[12px] font-medium text-[#111827] tabular-nums">
-                กำลังแปล {progressDone} / {progressTotal}
+                Translating {progressDone} / {progressTotal}
               </span>
               {etaSeconds !== null && (
                 <span className="text-[11px] text-[#6b7280] tabular-nums">
@@ -75,8 +75,8 @@ export function ActionFooter({
             <div className="flex flex-col gap-0.5">
               <div className="text-[12px] text-[#374151] font-medium">
                 {totalFiles === 0
-                  ? "โยนไฟล์หรือโฟลเดอร์เข้ามาเพื่อเริ่มสแกนอัตโนมัติ"
-                  : `ทั้งหมด ${totalFiles} ไฟล์ · พบปัญหา ${problemsCount} ไฟล์ · ภาษาจีน/ญี่ปุ่น/เกาหลี ${cjkCheckedCount} ไฟล์`}
+                  ? "Drop files or folders to start scanning"
+                  : `${totalFiles} files · ${problemsCount} with problems · ${cjkCheckedCount} Chinese/Japanese/Korean`}
               </div>
               {statusMessage && (
                 <div className="text-[11px] text-[#6b7280] truncate">
@@ -103,7 +103,7 @@ export function ActionFooter({
               <button
                 type="button"
                 onClick={onRescan}
-                title="กลับไปสแกนใหม่ก่อนบันทึก"
+                title="Rescan before renaming"
                 className="inline-flex items-center gap-1.5 rounded-md bg-white hover:bg-[#f3f4f6] text-[#374151] border border-[#e5e7eb] px-3 py-2 font-medium cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
@@ -125,7 +125,7 @@ export function ActionFooter({
                 type="button"
                 disabled={fixableCount === 0}
                 onClick={onFixProblems}
-                title="แก้ปัญหาสัญลักษณ์ ชื่อซ้ำ และตัดความยาวชื่อ/Path ให้ปลอดภัยโดยไม่แปลภาษา"
+                title="Fix symbols and duplicates and trim name/path length, without translating"
                 className="inline-flex items-center gap-1.5 rounded-md bg-[#f59e0b] hover:bg-[#d97706] disabled:opacity-45 disabled:cursor-not-allowed text-white px-4 py-2 font-semibold cursor-pointer transition-colors"
               >
                 <Wrench className="w-3.5 h-3.5" />
@@ -136,7 +136,7 @@ export function ActionFooter({
                 type="button"
                 disabled={fixableCount === 0 && cjkCheckedCount === 0}
                 onClick={onFixAndTranslate}
-                title="แปลชื่อไฟล์จีน/ญี่ปุ่น/เกาหลีเป็นอังกฤษ พร้อมแก้ปัญหาสัญลักษณ์และความยาว Path ให้ปลอดภัย"
+                title="Translate Chinese/Japanese/Korean names to English and fix symbols and path length"
                 className="inline-flex items-center gap-1.5 rounded-md bg-[#6366f1] hover:bg-[#4f46e5] disabled:opacity-45 disabled:cursor-not-allowed text-white px-4 py-2 font-semibold cursor-pointer transition-colors"
               >
                 <Languages className="w-4 h-4" />

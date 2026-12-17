@@ -8,9 +8,9 @@ use serde::{Deserialize, Serialize};
 use unicode_normalization::UnicodeNormalization;
 
 use crate::config::{AppConfig, QuickFixConfig, SanitizationConfig};
-use crate::parser::detect_cjk_scripts;
+use crate::parser::{detect_cjk_scripts, has_story_part, mentions_middle_part, number_story_parts};
 use crate::rename_engine::{
-    abs_path, effective_max_stem_chars, full_path_exceeds_windows_limit, norm_path,
+    abs_path, effective_max_stem_chars, norm_path,
     safe_filename_length, WINDOWS_MAX_PATH,
 };
 use crate::sanitizer::{
@@ -67,89 +67,6 @@ pub fn validate_manual_filename(filename: &str) -> Result<(), String> {
     Ok(())
 }
 
-pub fn trim_filename_for_preview(filename: &str, max_filename_chars: usize) -> String {
-    let (stem, ext) = split_ext(filename);
-    let limit = if max_filename_chars > 0 {
-        max_filename_chars
-    } else {
-        WARN_CHARS.saturating_sub(ext.chars().count())
-    };
-    format!("{}{}", safe_filename_length(stem, ext, MAX_CHARS, limit), ext)
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TrimRowInput {
-    pub path: String,
-    pub translated_name: String,
-    pub status: String,
-}
-
-pub fn trim_all_for_preview(
-    rows: &[TrimRowInput],
-    max_filename_chars: usize,
-) -> HashMap<String, String> {
-    let mut candidates: Vec<(String, String)> = Vec::new();
-    let mut trimmed_paths: HashSet<String> = HashSet::new();
-
-    for row in rows {
-        if matches!(
-            row.status.as_str(),
-            "error" | "rejected" | "applied" | "pending"
-        ) {
-            continue;
-        }
-        let trimmed = trim_filename_for_preview(&row.translated_name, max_filename_chars);
-        if trimmed != row.translated_name {
-            trimmed_paths.insert(row.path.clone());
-            candidates.push((row.path.clone(), trimmed));
-        }
-    }
-
-    if candidates.is_empty() {
-        return HashMap::new();
-    }
-
-    let mut in_use_per_folder: HashMap<String, HashSet<String>> = HashMap::new();
-    for row in rows {
-        if trimmed_paths.contains(&row.path) {
-            continue;
-        }
-        if !matches!(row.status.as_str(), "error" | "rejected" | "pending") {
-            let dir = Path::new(&row.path)
-                .parent()
-                .unwrap_or_else(|| Path::new(""));
-            in_use_per_folder
-                .entry(folder_key(dir))
-                .or_default()
-                .insert(row.translated_name.to_lowercase());
-        }
-    }
-
-    let mut out = HashMap::new();
-    for (fp, desired) in candidates {
-        let dir = Path::new(&fp).parent().unwrap_or_else(|| Path::new(""));
-        let in_use = in_use_per_folder.entry(folder_key(dir)).or_default();
-        if !in_use.contains(&desired.to_lowercase()) {
-            in_use.insert(desired.to_lowercase());
-            out.insert(fp, desired);
-            continue;
-        }
-        let (stem, ext) = split_ext(&desired);
-        let mut counter = 2usize;
-        loop {
-            let tag = format!("_{counter}{ext}");
-            let candidate = format!("{}{}", safe_filename_length(stem, &tag, MAX_CHARS, 0), tag);
-            if !in_use.contains(&candidate.to_lowercase()) {
-                in_use.insert(candidate.to_lowercase());
-                out.insert(fp, candidate);
-                break;
-            }
-            counter += 1;
-        }
-    }
-    out
-}
-
 fn illegal_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| Regex::new(r#"[\\/:*?"<>|]"#).expect("valid illegal chars regex"))
@@ -170,7 +87,7 @@ fn trailing_tag_re() -> &'static Regex {
     })
 }
 
-/// Like Python's `os.path.splitext`, but only an ASCII-alphanumeric tail counts as an
+/// Split `name.ext` at the last dot, but only an ASCII-alphanumeric tail counts as an
 /// extension, so folder names such as `Vol.1 作品` keep their whole name as the stem.
 pub fn split_ext(filename: &str) -> (&str, &str) {
     let leading_dots = filename.bytes().take_while(|&b| b == b'.').count();
@@ -181,53 +98,6 @@ pub fn split_ext(filename: &str) -> (&str, &str) {
         }
     }
     (filename, "")
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct FilenameIssue {
-    pub path: String,
-    pub original_name: String,
-    pub fixed_name: String,
-    pub issues: Vec<String>,
-}
-
-pub fn audit_paths(paths: &[String], config: &AppConfig) -> Vec<FilenameIssue> {
-    let mut issues: Vec<FilenameIssue> = paths
-        .iter()
-        .filter_map(|p| audit_path(p, config))
-        .collect();
-    deduplicate_fixed_names(&mut issues, Some(paths));
-    issues
-}
-
-pub fn audit_path(path: &str, config: &AppConfig) -> Option<FilenameIssue> {
-    let source = Path::new(path);
-    let original = source
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| path.to_string());
-    let fixed = suggest_safe_filename(&original, config);
-    let mut problems = filename_problems(&original, &config.quick_fix);
-    if config.quick_fix.fix_long_names
-        && full_path_exceeds_windows_limit(source, WINDOWS_MAX_PATH)
-        && !problems
-            .iter()
-            .any(|p| p == "Full path exceeds 260-char Windows limit")
-    {
-        problems.push("Full path exceeds 260-char Windows limit".to_string());
-    }
-    if fixed != original && !problems.iter().any(|p| p == "Needs safer characters") {
-        problems.push("Needs safer characters".to_string());
-    }
-    if problems.is_empty() {
-        return None;
-    }
-    Some(FilenameIssue {
-        path: path.to_string(),
-        original_name: original,
-        fixed_name: fixed,
-        issues: problems,
-    })
 }
 
 pub fn filename_problems(filename: &str, options: &QuickFixConfig) -> Vec<String> {
@@ -311,6 +181,24 @@ pub fn remove_custom_words(stem: &str, words: &[String]) -> String {
     }
 }
 
+/// Story-part markers (前編/中編/後編) → `_1`/`_2`/`_3`; 後編 counts as part 3 when a file in
+/// the same folder has a 中編.
+pub fn number_parts_in_folder(path: &Path, stem: &str) -> String {
+    if !has_story_part(stem) {
+        return stem.to_string();
+    }
+    // ponytail: re-reads the folder per marked file; cache per folder if that ever gets slow.
+    let dir = path.parent().unwrap_or_else(|| Path::new(""));
+    let has_middle = fs::read_dir(dir)
+        .map(|entries| {
+            entries
+                .flatten()
+                .any(|e| mentions_middle_part(&e.file_name().to_string_lossy()))
+        })
+        .unwrap_or(false);
+    number_story_parts(stem, has_middle)
+}
+
 /// The prefix/suffix still to add to `stem`: illegal chars dropped; none for folders or when
 /// already present (so re-running never stacks "Taxi_Taxi_").
 fn affixes_for(path: &Path, stem: &str, options: &QuickFixConfig) -> (String, String) {
@@ -341,63 +229,13 @@ pub fn fit_affixed_filename(
     let cap = effective_max_stem_chars(parent_dir, &reserved, max_filename_chars);
     let trimmed = safe_filename_length(core, &reserved, MAX_CHARS, cap);
     let core = if trimmed.is_empty() && !core.is_empty() { "file" } else { &trimmed };
-    format!("{prefix}{core}{suffix}{ext}")
+    join_stem_ext(&format!("{prefix}{core}{suffix}"), ext)
 }
 
-pub fn suggest_safe_filename(filename: &str, config: &AppConfig) -> String {
-    let options = &config.quick_fix;
-    let (raw_stem, raw_ext) = split_ext(filename);
-    let ext = if options.fix_trailing_dots_spaces {
-        raw_ext.trim_end_matches([' ', '.'])
-    } else {
-        raw_ext
-    };
-    let cfg = SanitizationConfig {
-        remove_illegal: options.fix_illegal_chars,
-        remove_emoji: options.fix_emoji,
-        strip_dots_spaces: options.fix_trailing_dots_spaces,
-        normalize_fullwidth: options.fix_fullwidth,
-        remove_control_chars: options.fix_unreadable_chars,
-        collapse_spaces: options.fix_repeated_spaces,
-        strip_leading_symbols: options.fix_leading_symbols,
-        remove_foreign_symbols: options.fix_foreign_symbols,
-        remove_ad_phrases: options.fix_ad_phrases,
-        replacement_char: config.sanitization.replacement_char.clone(),
-    };
-
-    let mut stem = raw_stem.to_string();
-    if options.remove_trailing_tags {
-        while trailing_tag_re().is_match(&stem) {
-            stem = trailing_tag_re().replace(&stem, "").into_owned();
-        }
-    }
-    stem = sanitize(&stem, &cfg, options.fix_reserved_names);
-    if options.fix_trailing_dots_spaces {
-        stem = stem.trim_end_matches([' ', '.']).to_string();
-    }
-    if options.fix_repeated_spaces {
-        stem = repeated_spaces_re().replace_all(&stem, " ").into_owned();
-    }
-    if options.fix_hidden_leading_dot {
-        stem = stem.trim_start_matches('.').to_string();
-    }
-    if options.fix_reserved_names && is_reserved_windows_name(&stem) {
-        stem = protect_reserved_windows_name(&stem);
-    }
-    if stem.is_empty() {
-        stem = "renamed".to_string();
-    }
-    let soft_limit = if options.fix_long_names {
-        if config.max_filename_chars > 0 {
-            config.max_filename_chars
-        } else {
-            SAFE_WARN_CHARS.saturating_sub(ext.chars().count()).max(1)
-        }
-    } else {
-        0
-    };
-    let trimmed = safe_filename_length(&stem, ext, 255, soft_limit);
-    format!("{trimmed}{ext}")
+/// `stem + ext` with no space left before the extension ("Title .mp4" → "Title.mp4").
+pub fn join_stem_ext(stem: &str, ext: &str) -> String {
+    let trimmed = stem.trim_end();
+    format!("{}{ext}", if trimmed.is_empty() { stem } else { trimmed })
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -482,6 +320,7 @@ pub fn apply_post_translation_safety(
     effective_san.strip_dots_spaces = true;
 
     let mut stem = remove_custom_words(raw_translated_stem, &config.quick_fix.remove_words);
+    stem = number_parts_in_folder(file_path, &stem);
     if config.quick_fix.remove_trailing_tags {
         while trailing_tag_re().is_match(&stem) {
             stem = trailing_tag_re().replace(&stem, "").into_owned();
@@ -567,7 +406,10 @@ pub fn inspect_files(paths: &[String], config: &AppConfig) -> Vec<ScannedFileIns
             issues.push(format!("Length ≥ {}", config.max_filename_chars));
         }
 
-        let cleaned_stem = clean_stem_for_quick_fix(raw_stem, config);
+        if has_story_part(raw_stem) {
+            issues.push("Story part → number".to_string());
+        }
+        let cleaned_stem = number_parts_in_folder(source, &clean_stem_for_quick_fix(raw_stem, config));
         let (prefix, suffix) = affixes_for(source, &cleaned_stem, &config.quick_fix);
         let has_affix = !prefix.is_empty() || !suffix.is_empty();
         if has_affix {
@@ -577,8 +419,7 @@ pub fn inspect_files(paths: &[String], config: &AppConfig) -> Vec<ScannedFileIns
             // Same length rules as before, now counted on the name *with* prefix/suffix.
             fit_affixed_filename(parent_dir, &prefix, &cleaned_stem, &suffix, ext, config.max_filename_chars)
         } else {
-            let trimmed = safe_filename_length(&cleaned_stem, ext, MAX_CHARS, 0);
-            format!("{trimmed}{ext}")
+            join_stem_ext(&safe_filename_length(&cleaned_stem, ext, MAX_CHARS, 0), ext)
         };
         let fixed_chars = fixed_name.chars().count();
         if has_affix && config.max_filename_chars > 0 && fixed_chars >= config.max_filename_chars {
@@ -758,87 +599,20 @@ fn folder_key(dir: &Path) -> String {
     norm_path(dir)
 }
 
-fn deduplicate_fixed_names(issues: &mut [FilenameIssue], all_paths: Option<&[String]>) {
-    let mut issue_sources_by_folder: HashMap<String, HashSet<String>> = HashMap::new();
-    for issue in issues.iter() {
-        let dir = Path::new(&issue.path)
-            .parent()
-            .unwrap_or_else(|| Path::new(""));
-        issue_sources_by_folder
-            .entry(folder_key(dir))
-            .or_default()
-            .insert(issue.original_name.to_lowercase());
-    }
-
-    let mut seen_by_folder: HashMap<String, HashSet<String>> = HashMap::new();
-    if let Some(paths) = all_paths {
-        for p in paths {
-            let path = Path::new(p);
-            let dir = path.parent().unwrap_or_else(|| Path::new(""));
-            let folder = folder_key(dir);
-            let name_cf = path
-                .file_name()
-                .map(|n| n.to_string_lossy().to_lowercase())
-                .unwrap_or_default();
-            let moving = issue_sources_by_folder.get(&folder);
-            if !moving.is_some_and(|set| set.contains(&name_cf)) {
-                seen_by_folder.entry(folder).or_default().insert(name_cf);
-            }
-        }
-    }
-
-    let mut checked_dirs: HashSet<String> = HashSet::new();
-    for issue in issues.iter_mut() {
-        let raw_dir = Path::new(&issue.path)
-            .parent()
-            .unwrap_or_else(|| Path::new(""));
-        let folder = folder_key(raw_dir);
-        let seen = seen_by_folder.entry(folder.clone()).or_default();
-        if !checked_dirs.contains(&folder)
-            && !raw_dir.as_os_str().is_empty()
-            && raw_dir.is_dir()
-        {
-            checked_dirs.insert(folder.clone());
-            let moving = issue_sources_by_folder.get(&folder);
-            if let Ok(entries) = fs::read_dir(raw_dir) {
-                for entry in entries.flatten() {
-                    let entry_cf = entry.file_name().to_string_lossy().to_lowercase();
-                    if !moving.is_some_and(|set| set.contains(&entry_cf)) {
-                        seen.insert(entry_cf);
-                    }
-                }
-            }
-        }
-
-        let name = issue.fixed_name.clone();
-        if seen.contains(&name.to_lowercase())
-            && name.to_lowercase() != issue.original_name.to_lowercase()
-        {
-            let (stem, ext) = split_ext(&name);
-            let mut i = 2usize;
-            loop {
-                let tag = format!("_{i}{ext}");
-                let candidate = format!("{}{}", safe_filename_length(stem, &tag, 255, 0), tag);
-                if !seen.contains(&candidate.to_lowercase()) {
-                    issue.fixed_name = candidate;
-                    break;
-                }
-                i += 1;
-            }
-        }
-        seen.insert(issue.fixed_name.to_lowercase());
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The name the scan would suggest for a bare filename.
+    fn fix(name: &str, config: &AppConfig) -> String {
+        inspect_files(&[name.to_string()], config).remove(0).fixed_name
+    }
     use crate::rename_engine::{apply_renames, RenameStatus};
     use std::path::PathBuf;
     use tempfile::tempdir;
 
     #[test]
-    fn split_ext_matches_python_splitext() {
+    fn split_ext_splits_only_real_extensions() {
         assert_eq!(split_ext("file.mp4"), ("file", ".mp4"));
         assert_eq!(split_ext(".hidden"), (".hidden", ""));
         assert_eq!(split_ext(".hidden.txt"), (".hidden", ".txt"));
@@ -859,81 +633,32 @@ mod tests {
         assert!(filename_problems(&long_name, &QuickFixConfig::default())
             .contains(&"Long filename".to_string()));
         assert_eq!(
-            suggest_safe_filename(&long_name, &cfg),
-            format!("{}.cbz", "a".repeat(20))
+            fix(&long_name, &cfg),
+            format!("{}.cbz", "a".repeat(15)) // whole name stays under 20
         );
 
         let default_cfg = AppConfig::default();
         assert!(filename_problems("name .mp4", &QuickFixConfig::default())
             .contains(&"Trailing space or dot".to_string()));
-        assert_eq!(suggest_safe_filename("name .mp4", &default_cfg), "name.mp4");
+        assert_eq!(fix("name .mp4", &default_cfg), "name.mp4");
 
         let bad_name = "bad\u{200b}\u{e000}🔥name.cbz";
         let probs = filename_problems(bad_name, &QuickFixConfig::default());
         assert!(probs.contains(&"Control/format/private-use character".to_string()));
         assert!(probs.contains(&"Emoji or pictograph".to_string()));
-        assert_eq!(suggest_safe_filename(bad_name, &default_cfg), "badname.cbz");
+        assert_eq!(fix(bad_name, &default_cfg), "badname.cbz");
 
         let fw_name = "ｔｉｔｌｅ  name.cbr";
         let fw_probs = filename_problems(fw_name, &QuickFixConfig::default());
         assert!(fw_probs.contains(&"Compatibility/full-width character".to_string()));
         assert!(fw_probs.contains(&"Repeated spaces".to_string()));
-        assert_eq!(suggest_safe_filename(fw_name, &default_cfg), "title name.cbr");
+        assert_eq!(fix(fw_name, &default_cfg), "title name.cbr");
 
         assert!(filename_problems("CON.mp4", &QuickFixConfig::default())
             .contains(&"Reserved Windows name".to_string()));
         assert!(filename_problems("CON.backup.mp4", &QuickFixConfig::default())
             .contains(&"Reserved Windows name".to_string()));
-        assert_eq!(suggest_safe_filename("CON.mp4", &default_cfg), "CON_.mp4");
-    }
-
-    #[test]
-    fn audit_paths_deduplicates_same_case_and_existing_clean_file() {
-        let dir = tempdir().unwrap();
-        let first = dir.path().join("bad  name.cbz");
-        let second = dir.path().join("bad   name.cbz");
-        fs::write(&first, "a").unwrap();
-        fs::write(&second, "b").unwrap();
-
-        let issues = audit_paths(
-            &[
-                first.to_string_lossy().into_owned(),
-                second.to_string_lossy().into_owned(),
-            ],
-            &AppConfig::default(),
-        );
-        let fixed: Vec<&str> = issues.iter().map(|i| i.fixed_name.as_str()).collect();
-        assert_eq!(fixed, vec!["bad name.cbz", "bad name_2.cbz"]);
-
-        let dir2 = tempdir().unwrap();
-        let f1 = dir2.path().join("bad  name.cbz");
-        let f2 = dir2.path().join("BAD   NAME.cbz");
-        fs::write(&f1, "a").unwrap();
-        fs::write(&f2, "b").unwrap();
-        let issues2 = audit_paths(
-            &[
-                f1.to_string_lossy().into_owned(),
-                f2.to_string_lossy().into_owned(),
-            ],
-            &AppConfig::default(),
-        );
-        let fixed2: Vec<&str> = issues2.iter().map(|i| i.fixed_name.as_str()).collect();
-        assert_eq!(fixed2, vec!["bad name.cbz", "BAD NAME_2.cbz"]);
-
-        let dir3 = tempdir().unwrap();
-        let clean = dir3.path().join("bad name.cbz");
-        let dirty = dir3.path().join("bad  name.cbz");
-        fs::write(&clean, "existing").unwrap();
-        fs::write(&dirty, "dirty").unwrap();
-        let issues3 = audit_paths(
-            &[
-                clean.to_string_lossy().into_owned(),
-                dirty.to_string_lossy().into_owned(),
-            ],
-            &AppConfig::default(),
-        );
-        assert_eq!(issues3.len(), 1);
-        assert_eq!(issues3[0].fixed_name, "bad name_2.cbz");
+        assert_eq!(fix("CON.mp4", &default_cfg), "CON_.mp4");
     }
 
     #[test]
@@ -943,25 +668,25 @@ mod tests {
         enabled.quick_fix.remove_trailing_tags = true;
 
         assert_eq!(
-            suggest_safe_filename("comic (AI Generated).cbz", &disabled),
+            fix("comic (AI Generated).cbz", &disabled),
             "comic (AI Generated).cbz"
         );
         assert!(!filename_problems("comic [Digital].cbz", &disabled.quick_fix)
             .contains(&"Trailing metadata tag".to_string()));
         assert_eq!(
-            suggest_safe_filename("comic (AI Generated).cbz", &enabled),
+            fix("comic (AI Generated).cbz", &enabled),
             "comic.cbz"
         );
         assert_eq!(
-            suggest_safe_filename("comic [Digital].cbz", &enabled),
+            fix("comic [Digital].cbz", &enabled),
             "comic.cbz"
         );
         assert_eq!(
-            suggest_safe_filename("comic (English).cbz", &enabled),
+            fix("comic (English).cbz", &enabled),
             "comic.cbz"
         );
         assert_eq!(
-            suggest_safe_filename("comic [MTL).cbz", &enabled),
+            fix("comic [MTL).cbz", &enabled),
             "comic.cbz"
         );
         assert!(filename_problems("comic [Digital].cbz", &enabled.quick_fix)
@@ -969,12 +694,12 @@ mod tests {
 
         // Leading/foreign symbol fixes are opt-in.
         let plain = AppConfig::default();
-        assert_eq!(suggest_safe_filename("#【A】x・y.mp4", &plain), "#【A】x・y.mp4");
+        assert_eq!(fix("#【A】x・y.mp4", &plain), "#【A】x・y.mp4");
         let mut sym = AppConfig::default();
         sym.quick_fix.fix_leading_symbols = true;
         sym.quick_fix.fix_foreign_symbols = true;
-        assert_eq!(suggest_safe_filename("#【A】x・y.mp4", &sym), "A x y.mp4");
-        assert_eq!(suggest_safe_filename("[SSIS-1] t.mp4", &sym), "SSIS-1 t.mp4");
+        assert_eq!(fix("#【A】x・y.mp4", &sym), "A x y.mp4");
+        assert_eq!(fix("[SSIS-1] t.mp4", &sym), "SSIS-1 t.mp4");
         let probs = filename_problems("#【A】x.mp4", &sym.quick_fix);
         assert!(probs.contains(&"Leading symbol".to_string()));
         assert!(probs.contains(&"Foreign symbol".to_string()));
@@ -982,7 +707,7 @@ mod tests {
         // Advert phrases are removed by default.
         let ads = AppConfig::default();
         assert_eq!(
-            suggest_safe_filename("Movie Exclusive Sale Limited Quantity 50% OFF.mp4", &ads),
+            fix("Movie Exclusive Sale Limited Quantity 50% OFF.mp4", &ads),
             "Movie.mp4"
         );
         assert!(filename_problems("Movie Exclusive Sale Limited Quantity 99% OFF.mp4", &ads.quick_fix)
@@ -990,30 +715,32 @@ mod tests {
 
         let mut no_spaces = AppConfig::default();
         no_spaces.quick_fix.fix_repeated_spaces = false;
-        assert!(audit_paths(&["bad  name.cbz".to_string()], &no_spaces).is_empty());
+        assert!(!inspect_files(&["bad  name.cbz".to_string()], &no_spaces)[0].has_problems);
 
         let mut no_res = AppConfig::default();
         no_res.quick_fix.fix_reserved_names = false;
-        assert_eq!(suggest_safe_filename("CON.mp4", &no_res), "CON.mp4");
+        assert_eq!(fix("CON.mp4", &no_res), "CON.mp4");
 
         let mut no_trail = AppConfig::default();
         no_trail.quick_fix.fix_trailing_dots_spaces = false;
-        assert_eq!(suggest_safe_filename("hello .mp4", &no_trail), "hello .mp4");
+        // Dots are kept with the option off, but never a space before the extension.
+        assert_eq!(fix("hello. .mp4", &no_trail), "hello..mp4");
+        assert_eq!(fix("hello .mp4", &no_trail), "hello.mp4");
 
         let trim_cfg = AppConfig {
             max_filename_chars: 15,
             ..Default::default()
         };
         assert_eq!(
-            suggest_safe_filename("Some Title Here Ch.1-6.cbz", &trim_cfg),
-            "Some Ch.1-6.cbz"
+            fix("Some Title Here Ch.1-6.cbz", &trim_cfg),
+            "Some Title.cbz"
         );
 
         let dir = tempdir().unwrap();
         let original = dir.path().join("bad  name.cbz");
         let bytes = b"PK\x03\x04fake comic archive bytes";
         fs::write(&original, bytes).unwrap();
-        let issue = audit_paths(
+        let issue = inspect_files(
             &[original.to_string_lossy().into_owned()],
             &AppConfig::default(),
         )
@@ -1051,44 +778,6 @@ mod tests {
         assert!(validate_manual_filename("CON.mp4").is_err());
         assert!(validate_manual_filename(" .mp4").is_err());
         assert!(validate_manual_filename(&format!("{}.mp4", "あ".repeat(90))).is_err());
-    }
-
-    #[test]
-    fn trim_all_deduplicates_against_untouched_siblings() {
-        let dir = tempdir().unwrap();
-        let stable = dir.path().join("orig0.mp4").to_string_lossy().into_owned();
-        let f1 = dir.path().join("orig1.mp4").to_string_lossy().into_owned();
-        let f2 = dir.path().join("orig2.mp4").to_string_lossy().into_owned();
-        let skipped = dir.path().join("orig3.mp4").to_string_lossy().into_owned();
-
-        let rows = vec![
-            TrimRowInput {
-                path: stable.clone(),
-                translated_name: "SamePrefix.mp4".to_string(),
-                status: "approved".to_string(),
-            },
-            TrimRowInput {
-                path: f1.clone(),
-                translated_name: "SamePrefix extra words here.mp4".to_string(),
-                status: "approved".to_string(),
-            },
-            TrimRowInput {
-                path: f2.clone(),
-                translated_name: "SamePrefix more words here.mp4".to_string(),
-                status: "approved".to_string(),
-            },
-            TrimRowInput {
-                path: skipped.clone(),
-                translated_name: "SamePrefix should skip.mp4".to_string(),
-                status: "rejected".to_string(),
-            },
-        ];
-
-        let trimmed = trim_all_for_preview(&rows, 10);
-        assert!(!trimmed.contains_key(&stable));
-        assert!(!trimmed.contains_key(&skipped));
-        assert_eq!(trimmed.get(&f1).unwrap(), "SamePrefix_2.mp4");
-        assert_eq!(trimmed.get(&f2).unwrap(), "SamePrefix_3.mp4");
     }
 
     #[test]
@@ -1191,6 +880,30 @@ mod tests {
 
         // Removing everything keeps the original instead of an empty name.
         assert_eq!(remove_custom_words("Sample", &["sample".into()]), "Sample");
+    }
+
+    #[test]
+    fn story_parts_numbered_with_folder_context() {
+        let two = tempdir().unwrap();
+        let three = tempdir().unwrap();
+        for name in ["物語 前編.mp4", "物語 後編.mp4"] {
+            fs::write(two.path().join(name), "x").unwrap();
+        }
+        for name in ["物語 前編.mp4", "物語 中編.mp4", "物語 後編.mp4"] {
+            fs::write(three.path().join(name), "x").unwrap();
+        }
+        let cfg = AppConfig::default();
+        let last_of_two = two.path().join("物語 後編.mp4");
+        let last_of_three = three.path().join("物語 後編.mp4");
+        // Translation keeps the marker, then it becomes the part number.
+        let safe = apply_post_translation_safety(&last_of_two, "Story 後編", &cfg).unwrap();
+        assert_eq!(safe.safe_name, "Story_2.mp4");
+        let safe = apply_post_translation_safety(&last_of_three, "Story 後編", &cfg).unwrap();
+        assert_eq!(safe.safe_name, "Story_3.mp4");
+        // The scan suggests the same numbering.
+        let scanned = inspect_files(&[last_of_three.to_string_lossy().into_owned()], &cfg);
+        assert_eq!(scanned[0].fixed_name, "物語_3.mp4");
+        assert!(scanned[0].issues.contains(&"Story part → number".to_string()));
     }
 
     #[test]

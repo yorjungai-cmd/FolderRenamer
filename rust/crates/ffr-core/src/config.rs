@@ -141,7 +141,6 @@ pub struct AppConfig {
     pub scan_subdirectories: bool,
     pub rename_folders: bool,
     pub max_filename_chars: usize,
-    pub check_updates_on_startup: bool,
     pub sanitization: SanitizationConfig,
     pub quick_fix: QuickFixConfig,
 }
@@ -160,7 +159,6 @@ impl Default for AppConfig {
             scan_subdirectories: true,
             rename_folders: true,
             max_filename_chars: 0,
-            check_updates_on_startup: true,
             sanitization: SanitizationConfig::default(),
             quick_fix: QuickFixConfig::default(),
         }
@@ -230,9 +228,6 @@ impl AppConfig {
             .and_then(|v| usize::try_from(v).ok())
         {
             cfg.max_filename_chars = v;
-        }
-        if let Some(v) = map.get("check_updates_on_startup").and_then(|v| v.as_bool()) {
-            cfg.check_updates_on_startup = v;
         }
         if let Some(Value::Object(san_map)) = map.get("sanitization") {
             cfg.sanitization = parse_sanitization(san_map);
@@ -490,7 +485,6 @@ mod tests {
         let cfg = AppConfig::default();
         assert_eq!(cfg.provider, "deepl");
         assert_eq!(cfg.batch_delay_ms, 200);
-        assert!(cfg.check_updates_on_startup);
         assert!(cfg.sanitization.remove_illegal);
         assert!(cfg.sanitization.remove_emoji);
         assert!(cfg.file_extensions.contains(&".mp4".to_string()));

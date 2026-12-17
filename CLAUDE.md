@@ -2,102 +2,83 @@
 
 ## What this project is
 
-Windows desktop app (Python 3.11+ / PyQt6) that batch-translates Japanese filenames to English via DeepL or an OpenRouter LLM. Key workflow: add files → translate → preview per-file → approve → apply renames. Every rename session is saved and can be reverted.
+Windows desktop app (Rust + Tauri v2, React/TypeScript UI) that batch-translates CJK filenames and folder names to English via DeepL or an OpenRouter LLM, and fixes unsafe names (illegal chars, emoji, ad phrases, custom words, length limits, prefix/suffix). Workflow: add files/folders → scan & inspect → translate → preview → apply renames. Every rename session is saved and can be reverted.
+
+**All code lives in `rust/`.** The old Python/PyQt6 app was removed in v0.2.17 (still in git history); do not bring it back.
 
 ## Key architecture rules
 
-- **Core is Qt-free.** `core/` and `api/` have zero PyQt6 imports — they are pure Python and fully unit-tested. QThread workers in `workers/` bridge async work to the UI via signals.
-- **Workers communicate only via signals.** Never call UI methods directly from a worker thread.
-- **Config lives in `%APPDATA%\FolderFileRenamer\config.json`.** Load with `AppConfig.load()`, save with `config.save()`. API keys are DPAPI-protected at rest on Windows (legacy plaintext keys are read transparently). New fields go on `AppConfig`, `SanitizationConfig`, or `QuickFixConfig` as dataclass fields with defaults.
-- **Sessions live in `%APPDATA%\FolderFileRenamer\sessions\`.** Auto-pruned to 50. `core/session_store.py` owns all session I/O.
+- **Core is UI-free.** `ffr-core`, `ffr-api` and `ffr-engine` know nothing about Tauri; `src-tauri` exposes them as `#[tauri::command]`s and runs blocking work in `spawn_blocking`.
+- **The UI talks to Rust only through `ui/src/api.ts`** (`invoke`) and Tauri events (e.g. `translation:status`).
+- **Config lives in `%APPDATA%\FolderFileRenamer\config.json`.** `AppConfig::load()` / `save()`. New fields go on `AppConfig`, `SanitizationConfig` or `QuickFixConfig` with a default, a `parse_*` entry in `config.rs`, and the matching field in `ui/src/types.ts`. API keys are DPAPI-protected (`dpapi:` prefix).
+- **Sessions live in `%APPDATA%\FolderFileRenamer\sessions\`**, pruned to 50. `session_store.rs` owns all session I/O.
 
-## File map (quick reference)
+## File map (`rust/`)
 
 | File | Responsibility |
 |------|---------------|
-| `main.py` | Entry — CLI `--shell-rename`, loads fonts, QSS, config, shows window |
-| `app_metadata.py` | Single source of truth for `APP_VERSION`, `GITHUB_OWNER`, `GITHUB_REPO` |
-| `config.py` | `AppConfig`, `SanitizationConfig`, `QuickFixConfig` + Windows DPAPI secret protection |
-| `core/filename_parser.py` | CJK extraction; preserves studio codes/tags & keeps inline JP numbers/punctuation intact |
-| `core/sanitizer.py` | Configurable filename cleaning (emoji, illegal chars, reserved Windows names) |
-| `core/filename_audit.py` | Filename safety audit + Quick Fix suggestions & sibling deduplication |
-| `core/rename_engine.py` | Case-insensitive conflict checks, two-phase swap/chain rename, `safe_filename_length` |
-| `core/session_store.py` | Atomic JSON session save/load/safe revert/prune |
-| `core/shell_rename.py` | Headless Explorer context-menu translate & rename with session logging |
-| `core/update_checker.py` | GitHub Releases version check & SHA256-verified download |
-| `api/base_provider.py` | `BaseProvider` ABC + HTTP retry/backoff helper |
-| `api/deepl_provider.py` | DeepL batch translation (free/pro via `:fx`, 50-text chunking, connection reuse) |
-| `api/openrouter_provider.py` | OpenRouter LLM translation (JSON/numbered parser) + `/auth/key` check + model listing |
-| `workers/scan_worker.py` | Recursive folder scan QThread |
-| `workers/translation_worker.py` | File/segment-bounded batched translation QThread with ETA + cancel |
-| `workers/update_worker.py` | Cancellable update check & download QThreads |
-| `ui/main_window.py` | Root window — toolbar, splitter, drag-drop, translate/quick-fix/apply workflow |
-| `ui/update_controller.py` | Update check, prompt & download UI controller |
-| `ui/file_queue_panel.py` | Left panel — folder tree, per-file status badges |
-| `ui/preview_panel.py` | Right panel — preview table, search/filter, approve/reject/edit/trim, validation |
-| `ui/progress_bar_widget.py` | Bottom bar — progress, ETA, Apply/Stop/Revert, `reset()` |
-| `ui/settings_dialog.py` | Non-blocking API test/model fetch, sanitization, Quick Fix, file filters |
-| `ui/history_dialog.py` | Session browser + revert readiness & safe revert |
-| `tools/install_shell_extension.ps1` | Registers Explorer right-click menu using configured extensions |
-| `resources/styles.qss` | QSS light theme (indigo accent, Inter font) |
-| `folder_file_renamer.spec` | PyInstaller **single-file** spec (`exclude_binaries=False`, `upx=False`, 4 active Inter weights) |
+| `Cargo.toml` | Workspace; **`version` here is the app version** (`APP_VERSION` reads it) |
+| `crates/ffr-core/src/config.rs` | `AppConfig`, `SanitizationConfig`, `QuickFixConfig`, DPAPI secrets |
+| `crates/ffr-core/src/parser.rs` | CJK detection, filename → segments, `reconstruct` |
+| `crates/ffr-core/src/sanitizer.rs` | Configurable cleaning (emoji, illegal/foreign symbols, ad phrases `AD_PHRASES`, reserved names) |
+| `crates/ffr-core/src/audit.rs` | `inspect_files` (scan fixes), `apply_post_translation_safety`, custom word removal, prefix/suffix (`fit_affixed_filename`), duplicate numbering |
+| `crates/ffr-core/src/rename_engine.rs` | Conflict checks, two-phase rename, `safe_filename_length`, `safe_path_filename`, path-limit math |
+| `crates/ffr-core/src/session_store.rs` | Atomic session save/load/revert/prune |
+| `crates/ffr-core/src/updater.rs` | Version compare, SHA256 helpers |
+| `crates/ffr-core/src/metadata.rs` | `APP_VERSION`, `GITHUB_OWNER`, `GITHUB_REPO` |
+| `crates/ffr-api/src/` | `TranslationProvider` trait + retry (`provider.rs`), `deepl.rs`, `openrouter.rs`, GitHub update check/download (`updater.rs`) |
+| `crates/ffr-engine/src/` | `scanner.rs` (folder scan), `translator.rs` (batched jobs, cancel), `shell_rename.rs` (Explorer context-menu rename) |
+| `crates/ffr-cli/src/main.rs` | `--version`, `--shell-rename` CLI |
+| `src-tauri/src/lib.rs` | Tauri commands, app state, translation task wiring |
+| `src-tauri/tauri.conf.json` | Window/bundle config (version + window title) |
+| `ui/src/App.tsx` | Root component, scan/translate/apply flow, `refreshInspectionsAndTranslations` |
+| `ui/src/components/` | `FixOptionsBar` (fix chips, remove words, prefix/suffix), `UnifiedPreviewTable`, `SettingsModal`, `HistoryModal`, `UpdateModal`, `TopBar`, `ActionFooter` |
+| `ui/src/logic/previewState.ts` | Row state, duplicate numbering, conflict recheck (tested) |
+| `../tools/install_shell_extension.ps1` | Registers the Explorer right-click menu (uses `rust\target\release\FolderFileRenamer.exe`) |
 
 ## Filename length handling
 
-Two layers, applied in order in `main_window._on_translation_result`:
+Applied in `audit.rs` for both scan fixes and translated names:
 
-1. **Soft limit** — `config.max_filename_chars` (0 = off). Trims the stem in Python chars.
-2. **Hard limit** — `safe_filename_length(stem, ext, max_bytes=255)` in `rename_engine.py`. Trims by UTF-8 bytes.
+1. **User limit** — `config.max_filename_chars` (0 = off), whole name incl. prefix/suffix/extension.
+2. **NTFS limit** — 255 UTF-8 bytes (`safe_filename_length`).
+3. **Path limit** — full path < 260 chars (`effective_max_stem_chars`).
 
-Visual feedback in `PreviewPanel.set_translated`: yellow > 200 chars, red > 255 chars.
+Prefix/suffix are budgeted like the extension, so only the core name is trimmed.
 
 ## Building
 
 ```bash
-# Rust + Tauri v2 (primary portable single-file EXE)
 npm --prefix rust/ui run build
 cargo build --release --manifest-path rust/Cargo.toml -p ffr-tauri
-# → rust\target\release\FolderFileRenamer.exe
-
-# Legacy Python EXE
-pyinstaller folder_file_renamer.spec --clean
-# → dist\FolderFileRenamer.exe  (single file, no subfolder needed)
+# → rust\target\release\FolderFileRenamer.exe (portable single file)
 ```
 
-## Running
-
-```bash
-python main.py
-# or Tauri dev:
-# npm --prefix rust/ui run dev & cargo run --manifest-path rust/Cargo.toml -p ffr-tauri --no-default-features
-```
+Dev: `npm --prefix rust/ui run dev` + `cargo run --manifest-path rust/Cargo.toml -p ffr-tauri --no-default-features`
 
 ## Testing
 
 ```bash
-pytest -v
-npm --prefix rust/ui test
 cargo test --manifest-path rust/Cargo.toml --workspace
+npm --prefix rust/ui test
 ```
 
-All tests live in `tests/`. Qt-free — no display required.
+Rust tests sit in `#[cfg(test)]` modules next to the code; UI tests are `*.test.ts` (vitest).
 
-## .md files in this repo
+## Every feature or fix
 
-| File | Purpose |
-|------|---------|
-| `README.md` | Public-facing project documentation |
-| `CHANGELOG.md` | Version history (Keep a Changelog format) |
-| `CLAUDE.md` | This file — Claude's working context |
-| `docs/superpowers/plans/2026-06-01-folder-file-renamer.md` | Original TDD implementation plan (historical — all tasks complete) |
-| `.pytest_cache/README.md` | Auto-generated by pytest — ignore |
+1. Write/extend a test, implement, run both test suites.
+2. Bump the patch version in `rust/Cargo.toml`, `rust/src-tauri/tauri.conf.json` (version + window title), `rust/ui/package.json` and the top two entries of `rust/ui/package-lock.json`.
+3. Add a dated section to `CHANGELOG.md` (Keep a Changelog).
+4. Build the release EXE (above).
+
+Commit/push/tag only when asked. Pushing a `v*` tag runs `.github/workflows/release.yml`, which publishes `FolderFileRenamer-vX.Y.Z.exe` + `.sha256` to GitHub Releases.
 
 ## Patterns to follow
 
-- Add UI controls in `_build_toolbar()` / `_build_ui()`, wire signals in `_connect_signals()`, handle in `_on_*` methods.
-- New settings: add field to `AppConfig` (with default), add widget to `SettingsDialog._san_tab()` or `_filt_tab()`, load in `_load()`, save in `_save()`.
-- New core logic: write test first in `tests/`, implement in `core/` with no Qt import.
-- QSS object names use kebab-case (e.g. `setObjectName("btn-danger")`).
+- New fix option: field on `QuickFixConfig` (+ `SanitizationConfig` twin if it applies after translation), logic in `sanitizer.rs`/`audit.rs`, chip in `FixOptionsBar.tsx`, optional row in `SettingsModal.tsx`.
+- New Tauri command: add in `src-tauri/src/lib.rs`, register in the handler list, wrap in `ui/src/api.ts`.
+- UI text shown to users is mostly Thai.
 
 ## graphify
 

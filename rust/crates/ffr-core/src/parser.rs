@@ -92,10 +92,66 @@ fn preserved_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
         Regex::new(
-            r"\[[A-Za-z0-9][A-Za-z0-9\-_. ]*\]|\b[A-Z]{2,6}-\d{2,5}\b|\((?:19|20)\d{2}\)|\b(?:4K|8K|1080p|720p|480p|FHD|UHD|HD|SDR|HDR10?)\b|\b(?:19|20)\d{2}\b|\b\d{4,}\b",
+            r"前編|中編|後編|\[[A-Za-z0-9][A-Za-z0-9\-_. ]*\]|\b[A-Z]{2,6}-\d{2,5}\b|\((?:19|20)\d{2}\)|\b(?:4K|8K|1080p|720p|480p|FHD|UHD|HD|SDR|HDR10?)\b|\b(?:19|20)\d{2}\b|\b\d{4,}\b",
         )
         .expect("valid preserved filename regex")
     })
+}
+
+/// Story-part markers 前編 / 中編 / 後編 (and romaji Zenpen / Chūhen / Kōhen, Kouhen …) with the
+/// separators and brackets around them. Groups: 1 = first, 2 = middle, 3 = last part.
+fn story_part_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(
+            r"(?i)[\s_\-・]*[【\[(（「『]?\s*(?:(前編|\bzenpen\b)|(中編|\bch[uū]u?hen\b)|(後編|\bk[oō][uo]?hen\b))\s*[】\])）」』]?",
+        )
+        .expect("valid story part regex")
+    })
+}
+
+pub fn has_story_part(text: &str) -> bool {
+    story_part_re().is_match(text)
+}
+
+/// True when `name` carries a middle-part marker (中編 / Chūhen), i.e. the story has 3 parts.
+pub fn mentions_middle_part(name: &str) -> bool {
+    story_part_re().captures_iter(name).any(|c| c.get(2).is_some())
+}
+
+/// Turn story-part markers into `_1` / `_2` / `_3`. 後編 is part 3 when the story also has a
+/// 中編 (`has_middle`), else part 2. A marker at the very start moves to the end.
+pub fn number_story_parts(stem: &str, has_middle: bool) -> String {
+    if !has_story_part(stem) {
+        return stem.to_string();
+    }
+    let mut leading = None;
+    let out = story_part_re().replace_all(stem, |c: &regex::Captures| {
+        let n = if c.get(1).is_some() {
+            1
+        } else if c.get(2).is_some() || !has_middle {
+            2
+        } else {
+            3
+        };
+        let m = c.get(0).expect("whole match");
+        if m.start() == 0 {
+            leading = Some(n);
+            return String::new();
+        }
+        // Keep text that follows apart from the number ("Title_1 [1080p]").
+        let needs_space = stem[m.end()..]
+            .chars()
+            .next()
+            .is_some_and(|ch| !ch.is_whitespace() && !matches!(ch, '_' | '.' | '-'));
+        format!("_{n}{}", if needs_space { " " } else { "" })
+    });
+    let out = out.trim();
+    match leading {
+        _ if out.is_empty() => stem.to_string(), // the marker is the whole name: leave it
+        Some(n) => format!("{out}_{n}"),
+        None => out.to_string(),
+    }
 }
 
 pub fn is_cjk(ch: char) -> bool {
@@ -243,6 +299,32 @@ pub fn reconstruct(segments: &[Segment], translations: &HashMap<usize, String>) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn story_parts_become_numbers() {
+        // Two-part story: 後編 is part 2; with a 中編 it is part 3.
+        assert_eq!(number_story_parts("Title 前編", false), "Title_1");
+        assert_eq!(number_story_parts("Title【中編】", true), "Title_2");
+        assert_eq!(number_story_parts("Title (後編)", false), "Title_2");
+        assert_eq!(number_story_parts("Title 後編", true), "Title_3");
+        // Romaji from a translator, any case/macron/spelling.
+        assert_eq!(number_story_parts("My Story Zenpen", false), "My Story_1");
+        assert_eq!(number_story_parts("My Story - Chūhen", true), "My Story_2");
+        assert_eq!(number_story_parts("My Story kouhen [1080p]", true), "My Story_3 [1080p]");
+        assert_eq!(number_story_parts("My Story Kōhen", false), "My Story_2");
+        // Glued text keeps a space; a leading marker moves to the end; a bare marker stays.
+        assert_eq!(number_story_parts("Title【前編】Extra", false), "Title_1 Extra");
+        assert_eq!(number_story_parts("前編 Title", false), "Title_1");
+        assert_eq!(number_story_parts("前編", false), "前編");
+        // No false hits inside other words.
+        assert_eq!(number_story_parts("Kohenry Zenpenx", false), "Kohenry Zenpenx");
+        assert!(mentions_middle_part("作品 中編.mp4"));
+        assert!(!mentions_middle_part("作品 後編.mp4"));
+        // Markers are kept out of translation.
+        let segs = parse_filename("タイトル前編");
+        assert_eq!(segs.last().unwrap().kind, SegmentKind::Preserved);
+        assert_eq!(collect_cjk(&segs), vec![(0, "タイトル".to_string())]);
+    }
 
     #[test]
     fn has_japanese_checks() {

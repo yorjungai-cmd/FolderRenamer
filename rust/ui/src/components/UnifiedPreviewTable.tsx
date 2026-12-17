@@ -50,43 +50,43 @@ function StatusPill({ row }: { row: FileRow }) {
     case "translating":
       return (
         <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-indigo-50 text-[#6366f1] border border-indigo-200">
-          กำลังแปล…
+          Translating…
         </span>
       );
     case "conflict":
       return (
         <span
-          title="ชื่อปลายทางซ้ำกับไฟล์อื่นในโฟลเดอร์เดียวกัน"
+          title="The new name clashes with another file in the same folder"
           className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-amber-50 text-[#b45309] border border-amber-200"
         >
-          ชื่อซ้ำ
+          Duplicate
         </span>
       );
     case "error":
       return (
         <span
-          title={row.errorMessage || "เกิดข้อผิดพลาด"}
+          title={row.errorMessage || "An error occurred"}
           className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-red-50 text-[#dc2626] border border-red-200"
         >
-          ผิดพลาด
+          Error
         </span>
       );
     case "applied":
       return (
         <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-50 text-[#059669] border border-emerald-200">
-          เปลี่ยนแล้ว
+          Renamed
         </span>
       );
     case "ready":
       return (
         <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-50 text-[#059669] border border-emerald-200">
-          {row.isTranslated ? "แปลแล้ว" : "พร้อมแก้"}
+          {row.isTranslated ? "Translated" : "Ready to fix"}
         </span>
       );
     case "clean":
       return (
         <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-gray-100 text-[#6b7280] border border-gray-200">
-          {row.hasCjk ? "รอแปล" : "ปกติ"}
+          {row.hasCjk ? "To translate" : "OK"}
         </span>
       );
   }
@@ -147,28 +147,28 @@ export function UnifiedPreviewTable({
     badgeCls?: string;
     hidden?: boolean;
   }[] = [
-    { key: "all", label: "ทั้งหมด", count: counts.total },
+    { key: "all", label: "All", count: counts.total },
     {
       key: "problems",
-      label: "พบปัญหา",
+      label: "Problems",
       count: counts.problems,
       badgeCls: counts.problems > 0 ? "text-[#b45309]" : undefined,
     },
     {
       key: "cjk",
-      label: "CJK (จีน/ญี่ปุ่น/เกาหลี)",
+      label: "CJK (Chinese/Japanese/Korean)",
       count: counts.cjk,
       badgeCls: counts.cjk > 0 ? "text-[#4f46e5]" : undefined,
     },
     {
       key: "ready",
-      label: "พร้อมเปลี่ยนชื่อ",
+      label: "Ready to rename",
       count: counts.readyToApply,
       badgeCls: counts.readyToApply > 0 ? "text-[#059669]" : undefined,
     },
     {
       key: "errors",
-      label: "ซ้ำ / ผิดพลาด",
+      label: "Duplicates / errors",
       count: counts.issuesTotal,
       badgeCls: "text-[#dc2626]",
       hidden: counts.issuesTotal === 0 && filter !== "errors",
@@ -214,7 +214,7 @@ export function UnifiedPreviewTable({
             type="text"
             value={searchText}
             onChange={(e) => onSearchChange(e.target.value)}
-            placeholder="ค้นหาชื่อไฟล์หรือโฟลเดอร์…"
+            placeholder="Search file or folder names…"
             className="w-56 rounded-md border border-[#e5e7eb] bg-white pl-7 pr-6 py-1 text-[12px] focus:outline-none focus:border-[#6366f1]"
           />
           {searchText && (
@@ -222,7 +222,7 @@ export function UnifiedPreviewTable({
               type="button"
               onClick={() => onSearchChange("")}
               className="absolute right-1.5 text-[#9ca3af] hover:text-[#374151] cursor-pointer"
-              title="ล้างคำค้นหา"
+              title="Clear search"
             >
               <X className="w-3 h-3" />
             </button>
@@ -242,20 +242,20 @@ export function UnifiedPreviewTable({
                 e.target.checked
               )
             }
-            title="เลือก / ยกเลิกการเลือกทั้งหมดที่แสดงอยู่"
+            title="Select / deselect all shown"
             className="accent-[#6366f1] cursor-pointer"
           />
         </div>
-        <div className="px-2 py-2">ไฟล์ต้นฉบับ &amp; ปัญหาที่พบ</div>
-        <div className="px-2 py-2">ชื่อใหม่ (ดับเบิ้ลคลิ๊กเพื่อแก้ไข)</div>
-        <div className="px-2 py-2 text-right pr-3">สถานะ / จัดการ</div>
+        <div className="px-2 py-2">Original file &amp; problems</div>
+        <div className="px-2 py-2">New name (double-click to edit)</div>
+        <div className="px-2 py-2 text-right pr-3">Status / actions</div>
       </div>
 
       {/* Virtualized Rows */}
       <div ref={scrollRef} className="flex-1 overflow-y-auto relative">
         {visibleRows.length === 0 ? (
           <div className="flex items-center justify-center h-full text-[#9ca3af] text-[12px]">
-            ไม่พบไฟล์ที่ตรงกับตัวกรองนี้
+            No files match this filter
           </div>
         ) : (
           <div
@@ -407,8 +407,8 @@ export function UnifiedPreviewTable({
                             }`}
                             title={
                               pathWarn
-                                ? "Path เต็มยังเกิน 260 ตัวอักษร (โฟลเดอร์ซ้อนลึกเกินไป)"
-                                : "ความยาว Path เต็มหลังเปลี่ยนชื่อ"
+                                ? "Full path is still over 260 characters (folders nested too deep)"
+                                : "Full path length after renaming"
                             }
                           >
                             path {row.fullPathLen}/260
@@ -426,7 +426,7 @@ export function UnifiedPreviewTable({
                       <button
                         type="button"
                         onClick={() => onRetryFile(row.path)}
-                        title="ลองแปลไฟล์นี้อีกครั้ง"
+                        title="Retry translating this file"
                         className="w-6 h-6 inline-flex items-center justify-center rounded border border-[#e5e7eb] bg-white hover:bg-[#f3f4f6] text-[#374151] cursor-pointer"
                       >
                         <RotateCcw className="w-3 h-3" />
@@ -436,7 +436,7 @@ export function UnifiedPreviewTable({
                       <button
                         type="button"
                         onClick={() => startEdit(row)}
-                        title="แก้ไขชื่อไฟล์ด้วยตนเอง"
+                        title="Edit the name manually"
                         className="w-6 h-6 inline-flex items-center justify-center rounded border border-[#e5e7eb] bg-white hover:bg-[#f3f4f6] text-[#374151] cursor-pointer"
                       >
                         <Pencil className="w-3 h-3" />

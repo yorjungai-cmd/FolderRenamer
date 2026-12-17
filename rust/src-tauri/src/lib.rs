@@ -8,9 +8,8 @@ use ffr_api::openrouter::OpenRouterProvider;
 use ffr_api::provider::{ConnectionTestResult, TranslationProvider};
 use ffr_api::updater::{check_for_update, download_update};
 use ffr_core::audit::{
-    apply_post_translation_safety, audit_paths, inspect_files, split_ext, trim_all_for_preview,
-    trim_filename_for_preview, validate_manual_filename, FilenameIssue, PostTranslationSafety,
-    ScannedFileInspection, TrimRowInput,
+    apply_post_translation_safety, inspect_files, split_ext, validate_manual_filename,
+    PostTranslationSafety, ScannedFileInspection,
 };
 use ffr_core::config::{AppConfig, SanitizationConfig};
 use ffr_core::metadata::{APP_VERSION, GITHUB_OWNER, GITHUB_REPO};
@@ -276,17 +275,6 @@ async fn cancel_active_tasks(state: State<'_, AppState>) -> Result<(), String> {
         tok.cancel();
     }
     Ok(())
-}
-
-#[tauri::command]
-async fn audit_filenames(
-    paths: Vec<String>,
-    state: State<'_, AppState>,
-) -> Result<Vec<FilenameIssue>, String> {
-    let cfg = state.config.lock().await.clone();
-    tokio::task::spawn_blocking(move || audit_paths(&paths, &cfg))
-        .await
-        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -650,24 +638,6 @@ fn validate_filename(filename: String) -> ValidateFilenameResult {
             reason,
         },
     }
-}
-
-#[tauri::command]
-async fn trim_single_filename(
-    filename: String,
-    state: State<'_, AppState>,
-) -> Result<String, String> {
-    let cfg = state.config.lock().await;
-    Ok(trim_filename_for_preview(&filename, cfg.max_filename_chars))
-}
-
-#[tauri::command]
-async fn trim_all_filenames(
-    rows: Vec<TrimRowInput>,
-    state: State<'_, AppState>,
-) -> Result<HashMap<String, String>, String> {
-    let cfg = state.config.lock().await;
-    Ok(trim_all_for_preview(&rows, cfg.max_filename_chars))
 }
 
 pub fn apply_approved_renames_impl(
@@ -1122,15 +1092,12 @@ pub fn run() {
             list_openrouter_models,
             scan_paths_cmd,
             cancel_active_tasks,
-            audit_filenames,
             inspect_queued_files,
             set_length_limit,
             reformat_translated_names,
             start_translation,
             retry_single_file,
             validate_filename,
-            trim_single_filename,
-            trim_all_filenames,
             apply_approved_renames,
             list_rename_sessions,
             inspect_session,

@@ -66,7 +66,7 @@ export default function App() {
 
   const inspectAndMergePaths = useCallback(async (rawPaths: string[]) => {
     if (rawPaths.length === 0) return;
-    setStatusMessage("กำลังสแกนไฟล์และตรวจความยาว Path / สัญลักษณ์…");
+    setStatusMessage("Scanning files and checking path length / symbols…");
     try {
       const scanned = await api.scanPaths(rawPaths);
       const existingPaths = rowsRef.current.map((r) => r.path);
@@ -83,7 +83,7 @@ export default function App() {
       }
 
       if (mergedPaths.length === 0) {
-        setStatusMessage("ไม่พบไฟล์ที่รองรับในตำแหน่งที่เลือก");
+        setStatusMessage("No supported files found in the selected location");
         return;
       }
 
@@ -112,7 +112,7 @@ export default function App() {
       setRows(checkedRows);
       const c = computeWorkspaceCounts(checkedRows);
       setStatusMessage(
-        `เพิ่ม ${addedCount} ไฟล์ · ทั้งหมด ${c.total} ไฟล์ (พบปัญหา ${c.problems}, จีน/ญี่ปุ่น/เกาหลี ${c.cjk})`
+        `Added ${addedCount} files · ${c.total} total (${c.problems} with problems, ${c.cjk} CJK)`
       );
     } catch (e) {
       setStatusMessage("");
@@ -194,54 +194,41 @@ export default function App() {
     });
   }, []);
 
-  const handleCheckUpdates = useCallback(async (manual: boolean) => {
+  // Updates are only checked when the user presses the toolbar button.
+  const handleCheckUpdates = useCallback(async () => {
     setCheckingUpdates(true);
-    if (manual) setStatusMessage("กำลังตรวจสอบอัปเดต…");
+    setStatusMessage("Checking for updates…");
     try {
       const info = await api.checkForUpdates();
-      if (manual) setStatusMessage("");
+      setStatusMessage("");
       if (!info.update_available) {
-        if (manual) {
-          setModal({
-            title: "No Updates",
-            message:
-              info.message || "You are already running the latest version.",
-            tone: "info",
-          });
-        }
+        setModal({
+          title: "No Updates",
+          message:
+            info.message || "You are already running the latest version.",
+          tone: "info",
+        });
         return;
       }
       setAvailableUpdate(info);
     } catch (e) {
-      if (manual) {
-        setStatusMessage("");
-        setModal({
-          title: "Update Check Failed",
-          message: String(e),
-          tone: "warning",
-        });
-      }
+      setStatusMessage("");
+      setModal({
+        title: "Update Check Failed",
+        message: String(e),
+        tone: "warning",
+      });
     } finally {
       setCheckingUpdates(false);
     }
   }, []);
 
-  // Load config & startup update check
   useEffect(() => {
-    let timer: number | undefined;
     Promise.all([api.getConfig(), api.getAppInfo()]).then(([cfg, info]) => {
       setConfig(cfg);
       setAppVersion(info.version);
-      if (cfg.check_updates_on_startup) {
-        timer = window.setTimeout(() => {
-          handleCheckUpdates(false);
-        }, 1500);
-      }
     });
-    return () => {
-      if (timer) window.clearTimeout(timer);
-    };
-  }, [handleCheckUpdates]);
+  }, []);
 
   // Listen to Tauri backend events & drag-and-drop
   useEffect(() => {
@@ -344,7 +331,7 @@ export default function App() {
             setFilter("errors");
           }
           setStatusMessage(
-            `แปลและตรวจความปลอดภัยเสร็จแล้ว · พร้อมเปลี่ยนชื่อ ${counts.readyToApply} ไฟล์`
+            `Translation and safety checks done · ${counts.readyToApply} files ready to rename`
           );
           return checked;
         });
@@ -517,7 +504,7 @@ export default function App() {
       );
 
       setStatusMessage(
-        `บันทึกสำเร็จ: ${res.renamed_count} ไฟล์${res.failed_count > 0 ? ` · ล้มเหลว ${res.failed_count} ไฟล์` : ""}`
+        `Renamed ${res.renamed_count} files${res.failed_count > 0 ? ` · ${res.failed_count} failed` : ""}`
       );
       setModal({
         title: res.failed_count > 0 ? "Apply Complete (With Warnings)" : "Apply Complete",
@@ -543,7 +530,7 @@ export default function App() {
     if (targets.length === 0) return;
     setModal({
       title: "Fix Problems",
-      message: `ยืนยันแก้ไขชื่อไฟล์ที่มีปัญหา ${targets.length} ไฟล์?\n(แก้ตัวอักษรต้องห้าม, ชื่อซ้ำ, และตัดความยาวชื่อ/Path ให้ปลอดภัยโดยไม่แปลภาษา)`,
+      message: `Fix ${targets.length} problem filenames?\n(Fixes forbidden characters and duplicates, and trims name/path length, without translating)`,
       tone: "confirm",
       confirmLabel: `Fix ${targets.length} File(s)`,
       onConfirm: () => {
@@ -571,20 +558,20 @@ export default function App() {
           config.openrouter_key.trim().length > 0);
       if (!hasKey) {
         setModal({
-          title: "ยังไม่ได้ตั้งค่า API Key",
+          title: "No API key set",
           message:
-            "กรุณาใส่ DeepL หรือ OpenRouter API Key ใน Settings ก่อนกด Fix + Translate",
+            "Add a DeepL or OpenRouter API key in Settings before using Fix + Translate",
           tone: "warning",
         });
         return;
       }
     }
 
-    setStatusMessage(`กำลังเตรียมแปล ${cjkTargets.length} ไฟล์…`);
+    setStatusMessage(`Preparing to translate ${cjkTargets.length} files…`);
     try {
       const prep = await api.startTranslation(cjkTargets.map((r) => r.path));
       if (!prep.started) {
-        setStatusMessage("ไม่พบข้อความจีน/ญี่ปุ่น/เกาหลีที่ต้องแปล");
+        setStatusMessage("No Chinese/Japanese/Korean text to translate");
         return;
       }
       setProgressDone(0);
@@ -759,7 +746,7 @@ export default function App() {
         onClear={handleClear}
         onOpenHistory={() => setHistoryOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
-        onCheckUpdates={() => handleCheckUpdates(true)}
+        onCheckUpdates={handleCheckUpdates}
       />
 
       <main className="flex-1 flex flex-col min-h-0">
@@ -770,11 +757,11 @@ export default function App() {
                 <Upload className="w-6 h-6" />
               </div>
               <h1 className="text-[16px] font-semibold text-[#111827]">
-                โยนไฟล์หรือโฟลเดอร์ลงที่นี่
+                Drop files or folders here
               </h1>
               <p className="mt-1.5 text-[12px] text-[#6b7280] leading-relaxed">
-                ระบบจะสแกนหาปัญหาชื่อไฟล์ ความยาว Path (Windows &lt; 260) สัญลักษณ์ต้องห้าม
-                และตรวจจับชื่อไฟล์ภาษาจีน ญี่ปุ่น เกาหลี ให้อัตโนมัติ
+                They are scanned for filename problems, path length (Windows &lt; 260) and forbidden symbols,
+                and Chinese, Japanese and Korean names are detected automatically
               </p>
 
               <div className="mt-6 flex items-center justify-center gap-3">
@@ -843,7 +830,7 @@ export default function App() {
       {isDraggingOver && (
         <div className="fixed inset-0 z-40 bg-[#6366f1]/15 border-4 border-dashed border-[#6366f1] flex items-center justify-center pointer-events-none">
           <div className="rounded-xl bg-white/95 px-6 py-4 shadow-lg text-[14px] font-semibold text-[#4f46e5]">
-            ปล่อยไฟล์หรือโฟลเดอร์เพื่อเพิ่มและสแกนอัตโนมัติ
+            Drop files or folders to add and scan them
           </div>
         </div>
       )}

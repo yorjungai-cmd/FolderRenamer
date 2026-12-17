@@ -5,7 +5,6 @@ import type {
   ApplyPair,
   ApplyRenamesResponse,
   ConnectionTestResult,
-  FilenameIssue,
   PrepareTranslationResponse,
   ReformatItem,
   ReformattedResult,
@@ -41,9 +40,6 @@ export const api = {
   inspectQueuedFiles: (paths: string[]) =>
     invoke<ScannedFileInspection[]>("inspect_queued_files", { paths }),
   cancelActiveTasks: () => invoke<void>("cancel_active_tasks"),
-  auditFilenames: (paths: string[]) =>
-    invoke<FilenameIssue[]>("audit_filenames", { paths }),
-
   startTranslation: (paths: string[]) =>
     invoke<PrepareTranslationResponse>("start_translation", { paths }),
   retrySingleFile: (path: string) =>
@@ -53,11 +49,6 @@ export const api = {
 
   validateFilename: (filename: string) =>
     invoke<{ valid: boolean; reason: string }>("validate_filename", { filename }),
-  trimSingleFilename: (filename: string) =>
-    invoke<string>("trim_single_filename", { filename }),
-  trimAllFilenames: (
-    rows: { path: string; translated_name: string; status: string }[]
-  ) => invoke<Record<string, string>>("trim_all_filenames", { rows }),
 
   applyApprovedRenames: (
     pairs: ApplyPair[],

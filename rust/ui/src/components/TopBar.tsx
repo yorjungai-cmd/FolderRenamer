@@ -23,7 +23,7 @@ interface TopBarProps {
 }
 
 const LENGTH_OPTIONS: { value: LengthLimitOption; label: string }[] = [
-  { value: 0, label: "ไม่ลิมิท" },
+  { value: 0, label: "No limit" },
   { value: 200, label: "< 200" },
   { value: 150, label: "< 150" },
   { value: 100, label: "< 100" },
@@ -49,7 +49,7 @@ export function TopBar({
         <button
           type="button"
           onClick={onAddFolder}
-          title="เลือกโฟลเดอร์เพื่อสแกนหาปัญหาและชื่อไฟล์อัตโนมัติ"
+          title="Choose a folder to scan for filename problems"
           className="inline-flex items-center gap-1.5 rounded-md bg-[#6366f1] hover:bg-[#4f46e5] text-white px-3 py-1.5 font-medium cursor-pointer transition-colors"
         >
           <FolderPlus className="w-3.5 h-3.5" />
@@ -59,7 +59,7 @@ export function TopBar({
         <button
           type="button"
           onClick={onAddFiles}
-          title="เลือกไฟล์เพื่อสแกนหาปัญหาอัตโนมัติ"
+          title="Choose files to scan for problems"
           className="inline-flex items-center gap-1.5 rounded-md bg-white hover:bg-[#f3f4f6] text-[#374151] border border-[#e5e7eb] px-3 py-1.5 font-medium cursor-pointer transition-colors"
         >
           <FilePlus className="w-3.5 h-3.5" />
@@ -70,7 +70,7 @@ export function TopBar({
           <button
             type="button"
             onClick={onClear}
-            title="ล้างรายการไฟล์ทั้งหมดและหยุดงานที่กำลังทำ"
+            title="Clear the file list and stop running tasks"
             className="inline-flex items-center gap-1 rounded-md bg-[#fee2e2] hover:bg-[#fecaca] text-[#dc2626] border border-[#fecaca] px-2.5 py-1.5 font-medium cursor-pointer transition-colors"
           >
             <Trash2 className="w-3.5 h-3.5" />
@@ -82,10 +82,10 @@ export function TopBar({
       {/* Center: Filename Length Toggle */}
       <div
         className="flex items-center gap-2 bg-white border border-[#e5e7eb] rounded-lg px-2 py-1"
-        title="กำหนดความยาวชื่อไฟล์สูงสุด (รวมถึงบังคับให้ Path รวมไม่เกิน 260 ตัวอักษรสำหรับ Windows เสมอ)"
+        title="Maximum filename length (full paths are always kept under 260 characters for Windows)"
       >
         <span className="text-[11px] font-medium text-[#6b7280] pl-1">
-          ความยาวชื่อไฟล์:
+          Name length:
         </span>
         <div className="flex items-center gap-1">
           {LENGTH_OPTIONS.map((opt) => {
@@ -114,7 +114,7 @@ export function TopBar({
         <button
           type="button"
           onClick={onOpenHistory}
-          title="ประวัติการเปลี่ยนชื่อและย้อนกลับ (History & Revert)"
+          title="Rename history and revert"
           className="inline-flex items-center gap-1.5 rounded-md bg-white hover:bg-[#f3f4f6] text-[#374151] border border-[#e5e7eb] px-2.5 py-1.5 font-medium cursor-pointer transition-colors"
         >
           <History className="w-3.5 h-3.5" />
@@ -124,7 +124,7 @@ export function TopBar({
         <button
           type="button"
           onClick={onOpenSettings}
-          title="ตั้งค่า API (DeepL / OpenRouter) และกฎการล้างชื่อไฟล์"
+          title="API settings (DeepL / OpenRouter) and filename cleaning rules"
           className="inline-flex items-center gap-1.5 rounded-md bg-white hover:bg-[#f3f4f6] text-[#374151] border border-[#e5e7eb] px-2.5 py-1.5 font-medium cursor-pointer transition-colors"
         >
           <Settings className="w-3.5 h-3.5" />
@@ -135,7 +135,7 @@ export function TopBar({
           type="button"
           disabled={isCheckingUpdates}
           onClick={onCheckUpdates}
-          title="ตรวจสอบอัปเดต"
+          title="Check for updates"
           className="w-8 h-[30px] inline-flex items-center justify-center rounded-md bg-white hover:bg-[#f3f4f6] disabled:opacity-50 text-[#374151] border border-[#e5e7eb] cursor-pointer transition-colors"
         >
           <RefreshCw

@@ -5,7 +5,7 @@ use chrono::Local;
 use ffr_api::deepl::DeepLProvider;
 use ffr_api::openrouter::OpenRouterProvider;
 use ffr_api::provider::TranslationProvider;
-use ffr_core::audit::split_ext;
+use ffr_core::audit::{join_stem_ext, number_parts_in_folder, split_ext};
 use ffr_core::config::AppConfig;
 use ffr_core::parser::{collect_japanese, parse_filename, reconstruct};
 use ffr_core::rename_engine::{
@@ -142,7 +142,8 @@ pub async fn build_shell_rename_target(
     } else {
         reconstruct(&segments, &translated)
     };
-    let sanitized = sanitize(&reconstructed, &config.sanitization, true)
+    let numbered = number_parts_in_folder(source, &reconstructed);
+    let sanitized = sanitize(&numbered, &config.sanitization, true)
         .trim()
         .to_string();
     let stem = safe_filename_length(&sanitized, ext, 255, config.max_filename_chars);
@@ -152,7 +153,7 @@ pub async fn build_shell_rename_target(
         ));
     }
     let parent = source.parent().unwrap_or_else(|| Path::new(""));
-    Ok(parent.join(format!("{stem}{ext}")))
+    Ok(parent.join(join_stem_ext(&stem, ext)))
 }
 
 pub fn next_available_path(target: &Path, source: &Path) -> Result<PathBuf, ShellRenameError> {

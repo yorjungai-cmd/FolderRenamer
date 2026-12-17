@@ -10,19 +10,19 @@ const FIX_OPTIONS: {
   label: string;
   hint: string;
 }[] = [
-  { qf: "fix_ad_phrases", san: "remove_ad_phrases", label: "ลบคำโฆษณา", hint: "Exclusive Sale Limited Quantity 50% OFF / Half price for first-time users only" },
-  { qf: "fix_leading_symbols", san: "strip_leading_symbols", label: "ลบสัญลักษณ์หน้าสุด", hint: ". , # @ $ [ ]" },
-  { qf: "fix_foreign_symbols", san: "remove_foreign_symbols", label: "ลบสัญลักษณ์ต่างภาษา", hint: "・ 【 】 ⦅ ⦆ 「 」" },
-  { qf: "fix_emoji", san: "remove_emoji", label: "ลบอีโมจิ", hint: "🔥 ⭐" },
-  { qf: "fix_illegal_chars", san: "remove_illegal", label: "ตัวอักษรต้องห้าม", hint: '\\ / : * ? " < > |' },
-  { qf: "fix_fullwidth", san: "normalize_fullwidth", label: "Full-width → ปกติ", hint: "ａｂｃ → abc" },
-  { qf: "fix_unreadable_chars", san: "remove_control_chars", label: "ตัวอักษรล่องหน", hint: "zero-width / control" },
-  { qf: "fix_repeated_spaces", san: "collapse_spaces", label: "ช่องว่างซ้ำ", hint: '"a  b" → "a b"' },
-  { qf: "fix_trailing_dots_spaces", san: "strip_dots_spaces", label: "จุด/ช่องว่างท้ายชื่อ", hint: '"name. " → "name"' },
-  { qf: "fix_hidden_leading_dot", label: "จุดนำหน้า", hint: ".hidden → hidden" },
-  { qf: "remove_trailing_tags", label: "แท็กท้ายชื่อ", hint: "[Digital] (English) [MTL]" },
-  { qf: "fix_reserved_names", label: "ชื่อสงวน Windows", hint: "CON → CON_" },
-  { qf: "fix_long_names", label: "ตัดชื่อยาว", hint: "ชื่อ/Path เกินขีดจำกัด" },
+  { qf: "fix_ad_phrases", san: "remove_ad_phrases", label: "Ad phrases", hint: "Exclusive Sale Limited Quantity 50% OFF / Half price for first-time users only" },
+  { qf: "fix_leading_symbols", san: "strip_leading_symbols", label: "Leading symbols", hint: ". , # @ $ [ ]" },
+  { qf: "fix_foreign_symbols", san: "remove_foreign_symbols", label: "Foreign symbols", hint: "・ 【 】 ⦅ ⦆ 「 」" },
+  { qf: "fix_emoji", san: "remove_emoji", label: "Emoji", hint: "🔥 ⭐" },
+  { qf: "fix_illegal_chars", san: "remove_illegal", label: "Forbidden characters", hint: '\\ / : * ? " < > |' },
+  { qf: "fix_fullwidth", san: "normalize_fullwidth", label: "Full-width → normal", hint: "ａｂｃ → abc" },
+  { qf: "fix_unreadable_chars", san: "remove_control_chars", label: "Invisible characters", hint: "zero-width / control" },
+  { qf: "fix_repeated_spaces", san: "collapse_spaces", label: "Double spaces", hint: '"a  b" → "a b"' },
+  { qf: "fix_trailing_dots_spaces", san: "strip_dots_spaces", label: "Trailing dots/spaces", hint: '"name. " → "name"' },
+  { qf: "fix_hidden_leading_dot", label: "Leading dot", hint: ".hidden → hidden" },
+  { qf: "remove_trailing_tags", label: "Trailing tags", hint: "[Digital] (English) [MTL]" },
+  { qf: "fix_reserved_names", label: "Windows reserved names", hint: "CON → CON_" },
+  { qf: "fix_long_names", label: "Trim long names", hint: "Name/path over the limit" },
 ];
 
 interface FixOptionsBarProps {
@@ -67,7 +67,7 @@ export function FixOptionsBar({ config, disabled, onChange }: FixOptionsBarProps
       <div className="flex items-start gap-2">
         <div className="flex items-center gap-1 pt-1 text-[11px] font-semibold text-[#6b7280] whitespace-nowrap">
           <SlidersHorizontal className="w-3.5 h-3.5" />
-          จะแก้อะไรบ้าง:
+          Fix:
         </div>
         <div className="flex flex-wrap gap-1.5">
           {FIX_OPTIONS.map((opt) => {
@@ -94,12 +94,12 @@ export function FixOptionsBar({ config, disabled, onChange }: FixOptionsBarProps
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-3 pl-[92px]">
-        {textField("ลบคำ/ตัวอักษร:", "คั่นด้วย , เช่น [SAMPLE], #", qf.remove_words.join(", "), (v) =>
+        {textField("Remove words/characters:", "comma-separated, e.g. [SAMPLE], #", qf.remove_words.join(", "), (v) =>
           setText({ remove_words: v.split(",").map((w) => w.trim()).filter(Boolean) })
         )}
-        {textField("เพิ่มหน้า:", "เช่น Taxi_", qf.add_prefix, (v) => setText({ add_prefix: v }))}
-        {textField("เพิ่มท้าย:", "เช่น _TH", qf.add_suffix, (v) => setText({ add_suffix: v }))}
-        <span className="text-[10px] text-[#9ca3af]">ชื่อรวมคำที่เพิ่มยังถูกเช็ค/ตัดตามจำนวนตัวอักษรที่กำหนด</span>
+        {textField("Add prefix:", "e.g. Taxi_", qf.add_prefix, (v) => setText({ add_prefix: v }))}
+        {textField("Add suffix:", "e.g. _EN", qf.add_suffix, (v) => setText({ add_suffix: v }))}
+        <span className="text-[10px] text-[#9ca3af]">Added text counts toward the length limit</span>
       </div>
     </div>
   );

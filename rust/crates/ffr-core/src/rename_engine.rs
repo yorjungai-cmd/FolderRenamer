@@ -38,11 +38,6 @@ pub fn norm_path(path: &Path) -> String {
     }
 }
 
-/// Return true when the absolute path length reaches Windows legacy MAX_PATH.
-pub fn full_path_exceeds_windows_limit(path: &Path, limit: usize) -> bool {
-    abs_path(path).to_string_lossy().chars().count() >= limit
-}
-
 /// Return a list of conflicting destination paths (case-insensitive on Windows).
 pub fn check_conflicts(renames: &[(PathBuf, PathBuf)]) -> Vec<PathBuf> {
     let mut seen: HashMap<String, PathBuf> = HashMap::new();
@@ -137,7 +132,7 @@ pub fn apply_renames(renames: &[(PathBuf, PathBuf)]) -> Vec<RenameResult> {
         .iter()
         .map(|(o, n)| (abs_path(o).components().count(), o.clone(), n.clone()))
         .collect();
-    by_depth.sort_by(|a, b| b.0.cmp(&a.0));
+    by_depth.sort_by_key(|a| std::cmp::Reverse(a.0));
     let mut results = Vec::with_capacity(renames.len());
     for level in by_depth.chunk_by(|a, b| a.0 == b.0) {
         let pairs: Vec<(PathBuf, PathBuf)> =

@@ -42,7 +42,6 @@ export interface AppConfig {
   scan_subdirectories: boolean;
   rename_folders: boolean;
   max_filename_chars: number;
-  check_updates_on_startup: boolean;
   sanitization: SanitizationConfig;
   quick_fix: QuickFixConfig;
 }
@@ -103,13 +102,6 @@ export interface FileRow {
 
 export type UnifiedFilter = "all" | "problems" | "cjk" | "ready" | "errors";
 
-export interface FilenameIssue {
-  path: string;
-  original_name: string;
-  fixed_name: string;
-  issues: string[];
-}
-
 export interface ConnectionTestResult {
   ok: boolean;
   message: string;
@@ -136,11 +128,6 @@ export interface TranslationResultPayload {
   path_still_too_long: boolean | null;
   notes: string[];
   error: string | null;
-}
-
-export interface TranslationStatusPayload {
-  file_id: string;
-  status: string;
 }
 
 export interface TranslationErrorPayload {

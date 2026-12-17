@@ -92,7 +92,7 @@ mod tests {
     use tempfile::tempdir;
 
     #[test]
-    fn version_comparison_matches_python() {
+    fn version_comparison() {
         assert!(is_newer_version("v0.2.0", "0.1.0"));
         assert!(!is_newer_version("0.1.0", "0.1.0"));
         assert!(!is_newer_version("latest", "0.1.0"));

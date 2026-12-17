@@ -9,6 +9,35 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [0.2.18] — 2026-12-17
+
+### Added
+- Story-part markers 前編 / 中編 / 後編 (and romaji such as Zenpen, Chūhen, Kōhen, Kouhen) become part numbers: `Title 前編` → `Title_1`. 後編 becomes `_3` when the same folder has a 中編, otherwise `_2`. The markers are no longer sent to the translator.
+
+### Changed
+- The whole UI is in English.
+
+### Fixed
+- Removing characters (emoji, symbols, forbidden characters…) no longer leaves double spaces, even with "Double spaces" turned off.
+- Names never end with a space before the extension (`Title .mp4` → `Title.mp4`), including after length trimming and in Explorer right-click renames.
+
+---
+
+## [0.2.17] — 2026-12-17
+
+### Removed
+- The legacy Python/PyQt6 app, its tests, resources, PyInstaller spec and CI job. The Rust app is the only version.
+- Unused backend commands (`audit_filenames`, `trim_single_filename`, `trim_all_filenames`) and the code behind them.
+
+### Changed
+- The app no longer checks for updates by itself at startup; use the update button in the toolbar to check. The "App" settings tab (which only held that option) is gone.
+- The Explorer context-menu installer registers only the Rust EXE and stops with a clear error if it has not been built.
+
+### Fixed
+- The app reported itself as v0.2.14, so the update check kept offering the version already installed. The version now comes from `rust/Cargo.toml` only.
+
+---
+
 ## [0.2.16] — 2026-12-17
 
 ### Added
