@@ -9,6 +9,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [0.2.20] — 2026-12-18
+
+### Fixed
+- "Clear" now also empties "Remove words/characters", "Add prefix" and "Add suffix", so a prefix from a previous job is never added to the next batch by accident.
+
+---
+
 ## [0.2.19] — 2026-12-17
 
 ### Fixed

@@ -404,8 +404,21 @@ export default function App() {
     }
   };
 
+  // Remove-words / prefix / suffix are one-job tools: empty them after a rename or Clear
+  // so they never leak into the next batch.
+  const clearOneSessionOptions = useCallback(async () => {
+    const cfg = await api.getConfig();
+    const cleared = {
+      ...cfg,
+      quick_fix: { ...cfg.quick_fix, remove_words: [], add_prefix: "", add_suffix: "" },
+    };
+    await api.saveConfig(cleared);
+    setConfig(cleared);
+  }, []);
+
   const handleClear = async () => {
     await api.cancelActiveTasks();
+    await clearOneSessionOptions();
     setRows([]);
     setFilter("all");
     setSearchText("");
@@ -503,16 +516,7 @@ export default function App() {
         }), renamedInOrder)
       );
 
-      // Remove-words / prefix / suffix are one-session tools: empty them once a batch is renamed.
-      if (res.renamed_count > 0) {
-        const cfg = await api.getConfig();
-        const cleared = {
-          ...cfg,
-          quick_fix: { ...cfg.quick_fix, remove_words: [], add_prefix: "", add_suffix: "" },
-        };
-        await api.saveConfig(cleared);
-        setConfig(cleared);
-      }
+      if (res.renamed_count > 0) await clearOneSessionOptions();
 
       setStatusMessage(
         `Renamed ${res.renamed_count} files${res.failed_count > 0 ? ` · ${res.failed_count} failed` : ""}`
@@ -526,7 +530,7 @@ export default function App() {
         tone: res.failed_count > 0 ? "warning" : "info",
       });
     },
-    []
+    [clearOneSessionOptions]
   );
 
   const handleFixProblems = () => {
